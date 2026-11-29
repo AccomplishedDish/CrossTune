@@ -39,13 +39,24 @@ final class SearchModel {
     /// l'étape 6, qui partira de ce videoId.
     private(set) var selectedVideoId: String?
 
+    /// Le dernier texte recherché. Les suggestions ne sont pas rechargées pour lui : sinon, toucher
+    /// une suggestion (qui change `query`) les ferait réapparaître par-dessus les résultats.
+    private var lastSearchedText: String?
+
     /// La recherche en cours, pour l'annuler si une autre commence avant qu'elle finisse.
     private var searchTask: Task<Void, Never>?
+
+    /// Remplit la barre avec `text` (une suggestion touchée) et lance sa recherche.
+    func search(_ text: String) {
+        query = text
+        search()
+    }
 
     /// Lance la recherche de `query` (touche « Rechercher » du clavier ou suggestion choisie).
     func search() {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        lastSearchedText = text
         suggestions = []
         searchTask?.cancel()
         state = .loading
@@ -69,7 +80,7 @@ final class SearchModel {
     /// dernière, après un temps d'arrêt, arrive jusqu'à YouTube.
     func loadSuggestions(for text: String) async {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else {
+        guard !text.isEmpty, text != lastSearchedText else {
             suggestions = []
             return
         }

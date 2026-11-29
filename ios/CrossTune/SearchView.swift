@@ -29,12 +29,19 @@ struct SearchView: View {
             placement: .navigationBarDrawer(displayMode: .always),
             prompt: "Titre, artiste, album"
         )
-        // Les suggestions s'affichent sous la barre pendant la saisie. `.searchCompletion` remplit
-        // la barre avec la suggestion touchée, puis `onSubmit` lance la recherche.
+        // Les suggestions s'affichent sous la barre pendant la saisie. Toucher une suggestion lance
+        // directement sa recherche, comme la touche « Rechercher ». (`.searchCompletion`, utilisé
+        // avant, ne faisait que remplir la barre : il fallait encore appuyer sur « Rechercher ».)
         .searchSuggestions {
             ForEach(model.suggestions, id: \.self) { suggestion in
-                Label(suggestion, systemImage: "magnifyingglass")
-                    .searchCompletion(suggestion)
+                Button {
+                    model.search(suggestion)
+                    hideKeyboard()
+                } label: {
+                    Label(suggestion, systemImage: "magnifyingglass")
+                }
+                // Même apparence qu'une suggestion normale (texte non coloré comme un lien).
+                .foregroundStyle(.primary)
             }
         }
         // Pas de majuscule ni de correction automatiques : « daft punk » reste « daft punk ».
@@ -81,6 +88,15 @@ struct SearchView: View {
             }
             .listStyle(.plain)
         }
+    }
+
+    /// Range le clavier sans vider la barre de recherche. SwiftUI n'a pas d'outil pour ça en
+    /// iOS 17 (`searchFocused` n'existe qu'à partir d'iOS 18) : on demande à UIKit de retirer le
+    /// « focus » du champ actif.
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+        )
     }
 
     /// En Debug seulement : `-searchQuery "daft punk"` au lancement pré-remplit et lance la
