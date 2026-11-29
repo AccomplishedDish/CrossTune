@@ -140,6 +140,9 @@ struct SearchView: View {
     ///   fin, attend 7 s (le suivant se prépare) puis touche « Suivant ». Le journal donne
     ///   « Saut n°… : premier son en … ms » ;
     /// - `-openQueue YES` : ouvre l'écran de la file dans le lecteur plein écran ;
+    /// - `-openLyrics YES` (étape 9) : montre les paroles dans le lecteur plein écran (avec
+    ///   `-openNowPlaying YES`) ; le journal (catégorie `Lyrics`) donne les débuts des lignes puis
+    ///   chaque changement de ligne ;
     /// - `-skipToQueueIndex 47` : une fois la radio arrivée, saute au titre n°47 de la file ; s'il
     ///   reste alors 3 titres ou moins, la page suivante de la radio doit être demandée.
     /// Les trois derniers ne sont que des notifications imitées : ils vérifient la réaction de

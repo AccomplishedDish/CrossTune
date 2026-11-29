@@ -55,7 +55,7 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 9.**
+**Étape courante : 10.**
 
 | # | Étape | Commit | Comment vérifier |
 |---|---|---|---|
@@ -271,6 +271,16 @@ X ms », signposts « Saut de titre » dans Instruments) ; scénario Debug `-ski
 `-chainTracks 3` (saute à 25 s de la fin de 3 titres de suite ; le journal donne « Enchaînement n°…
 joue X ms après la fin du précédent »), `-openQueue YES`, `-skipToQueueIndex 47`.
 
+**Paroles (étape 9).** `shared` expose `lyrics(videoId, title, artists, album, durationSeconds)`
+(`Lyrics.kt`) : LRCLIB (recherche exacte puis large, titre nettoyé, règles de choix d'InterTune
+reprises dans `com/dd3boh/outertune/lyrics/LyricsMatch.kt`), puis l'onglet « Paroles » de YouTube
+Music en repli ; analyse LRC dans `Lrc.kt` (écrite pour CrossTune, pas celle de Gramophone).
+App : `LyricsModel.swift` (chargement au début de chaque titre, cache pour la session, ligne en
+cours par `LyricsTiming`, testés par `CrossTuneTests/LyricsTimingTests.swift`), `LyricsView.swift`
+(bouton « Paroles » du lecteur plein écran). Position toutes les 100 ms. Argument Debug
+`-openLyrics YES` ; le journal (catégorie `Lyrics`) donne les débuts des lignes, puis chaque
+changement de ligne avec son écart.
+
 **Tests à faire sur l'iPhone (étape 7)**, journal ouvert dans Console.app (catégories `Player`
 et `System`) :
 
@@ -312,6 +322,12 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
 - [ ] (Saut de titre) En 4G puis en Wi-Fi, toucher « Suivant » quelques secondes après le début
   d'un titre : le son démarre en moins d'une demi-seconde (journal : « Saut n°… : premier son en
   X ms », « piste préparée ») ; pas de coupure ni de blocage juste après le démarrage.
+- [ ] (Étape 9) Paroles d'un titre connu : la ligne en évidence suit le chant, écran allumé, y
+  compris après être revenu de l'arrière-plan.
+- [ ] (Étape 9) Faire défiler les paroles au doigt : le suivi s'arrête, puis reprend seul ~4 s
+  après ; toucher une ligne : la lecture repart à cette ligne.
+- [ ] (Étape 9) En mode avion, ouvrir les paroles d'un nouveau titre : « Paroles indisponibles »,
+  puis « Réessayer » une fois le réseau revenu.
 
 ## Installer sur mon iPhone
 
@@ -454,3 +470,19 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   `playImmediately` évite une attente de tampon de 0,4 s (1 fois sur 10). Après : « Suivant »
   183-209 ms, enchaînements 149-246 ms ; saut au-delà des 3 préparés inchangé (0,6-1,9 s).
   Détails : `docs/reference-youtube/lecture-ios.md`, « Passage au titre suivant ».
+- **Étape 9** (29 nov. 2026) : `lyrics()` dans `shared` : LRCLIB d'abord (`get` puis `search`,
+  tous les artistes puis le premier seul, durée à 3 s près pour des paroles synchronisées, 10 s
+  pour des simples, versions « Live »/« Acoustic »… écartées), instrumental signalé, repli sur
+  YouTube Music (paroles simples). `LyricsMatch` d'InterTune porté en commun (NFKD par
+  `expect`/`actual`, sans HanFold ni les écritures, qui servaient à KuGou). Analyseur LRC à nous
+  (plusieurs horodatages, fractions de 1 à 3 chiffres, `[offset:]`, temps par mot retirés, lignes
+  vides fusionnées) ; Gramophone non repris (Android, 1 500 lignes). 20 tests communs (paroles et
+  chansons inventées), verts sur la JVM et le simulateur. App : vue des paroles (ligne en cours
+  centrée et animée, toucher = déplacement, défilement manuel = suivi suspendu 4 s), états
+  chargement / pas de paroles / instrumental / simples / erreur avec « Réessayer » ; 12 tests Swift
+  (ligne en cours, cache). Simulateur : « Harder, Better, Faster, Stronger », 115 lignes LRCLIB en
+  196 ms, chaque ligne mise en évidence 0 à 90 ms après son horodatage ; après un déplacement, la
+  bonne ligne aussitôt ; « Aerodynamic » : « Titre instrumental ». Problème : Swift 6 refusait
+  d'envoyer `SearchResultItem` à Kotlin hors du fil principal (`@unchecked Sendable`, comme
+  `RadioContinuation`). Défilement au doigt et toucher d'une ligne non vérifiables avec `simctl`.
+  Capture : `docs/captures/etape-9.png`.

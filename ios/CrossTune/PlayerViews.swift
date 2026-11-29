@@ -64,6 +64,8 @@ struct NowPlayingView: View {
     @State private var scrubPosition: Double = 0
     /// L'écran de la file d'attente, ouvert par le bouton en haut à droite.
     @State private var showsQueue = false
+    /// Vrai : les paroles à la place de la pochette (bouton « Paroles » en haut).
+    @State private var showsLyrics = false
 
     var body: some View {
         VStack(spacing: 24) {
@@ -74,6 +76,12 @@ struct NowPlayingView: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button(showsLyrics ? "Pochette" : "Paroles", systemImage: showsLyrics ? "quote.bubble.fill" : "quote.bubble") {
+                    withAnimation(.easeInOut(duration: 0.25)) { showsLyrics.toggle() }
+                }
+                .labelStyle(.iconOnly)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(showsLyrics ? .primary : .secondary)
                 Button("File d'attente", systemImage: "list.bullet") { showsQueue = true }
                     .labelStyle(.iconOnly)
                     .font(.title3.weight(.semibold))
@@ -81,13 +89,21 @@ struct NowPlayingView: View {
             }
 
             if let item = player.current {
-                // Un carré aussi large que possible, où la pochette est posée par-dessus.
-                Color.clear
-                    .aspectRatio(1, contentMode: .fit)
-                    .overlay { Artwork(url: item.thumbnailUrl(size: 720), cornerRadius: 12) }
-                    .shadow(color: .black.opacity(0.2), radius: 16, y: 8)
-                    .scaleEffect(player.status == .playing ? 1 : 0.92)
-                    .animation(.spring(duration: 0.4), value: player.status == .playing)
+                if showsLyrics {
+                    // Les paroles prennent toute la place libre.
+                    LyricsView()
+                        .frame(maxHeight: .infinity)
+                        .transition(.opacity)
+                } else {
+                    // Un carré aussi large que possible, où la pochette est posée par-dessus.
+                    Color.clear
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay { Artwork(url: item.thumbnailUrl(size: 720), cornerRadius: 12) }
+                        .shadow(color: .black.opacity(0.2), radius: 16, y: 8)
+                        .scaleEffect(player.status == .playing ? 1 : 0.92)
+                        .animation(.spring(duration: 0.4), value: player.status == .playing)
+                        .transition(.opacity)
+                }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).font(.title2.weight(.bold)).lineLimit(2)
@@ -105,15 +121,18 @@ struct NowPlayingView: View {
 
                 statusLine
             }
-            Spacer(minLength: 0)
+            // Sous la pochette, l'espace qui reste ; les paroles, elles, le prennent.
+            if !showsLyrics { Spacer(minLength: 0) }
         }
         .padding(.horizontal, 28)
         .padding(.top, 16)
         .sheet(isPresented: $showsQueue) { QueueView() }
         #if DEBUG
         .task {
-            // `-openQueue YES` : ouvre la file (vérifications et captures, voir SearchView).
+            // `-openQueue YES` : ouvre la file ; `-openLyrics YES` : les paroles (vérifications et
+            // captures, voir SearchView).
             if UserDefaults.standard.bool(forKey: "openQueue") { showsQueue = true }
+            if UserDefaults.standard.bool(forKey: "openLyrics") { showsLyrics = true }
         }
         #endif
     }

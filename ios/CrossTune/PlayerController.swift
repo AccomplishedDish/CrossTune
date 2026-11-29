@@ -41,6 +41,9 @@ final class PlayerController {
     /// La file d'attente et la radio. Les vues la lisent ; ses changements passent par les
     /// commandes de file plus bas, qui tiennent aussi l'écran verrouillé à jour.
     let queue = QueueModel()
+    /// Les paroles du titre en cours et la ligne en cours (LyricsModel.swift), chargées dès le
+    /// début de chaque titre.
+    let lyrics = LyricsModel()
     private(set) var status: Status = .idle {
         // L'écran verrouillé suit chaque passage en lecture, pause, fin…
         didSet { if status != oldValue { updateNowPlaying() } }
@@ -412,6 +415,7 @@ final class PlayerController {
         loadTask?.cancel()
         detachItem()
         current = item
+        lyrics.load(for: item)
         position = start
         duration = Double(item.durationSeconds)
         clientName = nil
@@ -506,6 +510,8 @@ final class PlayerController {
     func seek(to seconds: Double) {
         let target = max(0, min(seconds, duration))
         position = target
+        // La ligne de paroles suit tout de suite, sans attendre la fin du déplacement.
+        lyrics.update(positionSeconds: target)
         // Après la fin, déplacer la barre relance la lecture depuis là (sinon AVPlayer reste en
         // pause : c'est le « déplacement qui ne reprend pas » mesuré pendant le diagnostic).
         // L'intention est gardée (`resumeAfterSeek`) jusqu'à la fin du dernier déplacement : si un
@@ -710,7 +716,7 @@ final class PlayerController {
     // MARK: - Écran verrouillé
 
     /// Donne à `SystemMediaControls` ce que l'écran verrouillé doit afficher. La position vient
-    /// d'AVPlayer quand il a une piste (plus juste que `position`, mise à jour toutes les 0,5 s).
+    /// d'AVPlayer quand il a une piste (plus juste que `position`, mise à jour toutes les 0,1 s).
     private func updateNowPlaying() {
         let now = player.currentItem != nil && !isSeeking && pendingSeek == nil
             ? player.currentTime().seconds : position
@@ -729,10 +735,11 @@ final class PlayerController {
 
     /// Ce qui vaut pour toutes les chansons : la position et l'état « lecture / attente / pause ».
     private func observePlayer() {
-        // Toutes les demi-secondes, sur le fil principal (`queue: .main`), d'où `assumeIsolated` :
+        // Toutes les 100 ms (assez fin pour que la ligne de paroles change à temps, voir
+        // LyricsModel), sur le fil principal (`queue: .main`), d'où `assumeIsolated` :
         // Swift 6 ne peut pas le deviner tout seul, on lui affirme qu'on est bien sur le MainActor.
         timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+            forInterval: CMTime(value: 100, timescale: 1000),
             queue: .main
         ) { [weak self] time in
             MainActor.assumeIsolated { self?.timeChanged(time.seconds) }
@@ -828,6 +835,7 @@ final class PlayerController {
     private func timeChanged(_ seconds: Double) {
         guard seconds.isFinite, current != nil, !isScrubbing, !isSeeking, pendingSeek == nil, status != .ended else { return }
         position = seconds
+        lyrics.update(positionSeconds: seconds)
         // Une ligne de journal toutes les 5 secondes : de quoi vérifier que la lecture avance.
         let second = Int(seconds)
         if status == .playing, second % 5 == 0, second != lastLoggedSecond {

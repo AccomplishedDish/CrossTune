@@ -1,0 +1,57 @@
+[
+ {
+  "id": 101,
+  "name": "Lumière du Nord",
+  "trackName": "Lumière du Nord",
+  "artistName": "Les Inventés",
+  "albumName": "Version longue",
+  "duration": 305.0,
+  "instrumental": false,
+  "plainLyrics": "Version longue\nmauvaise durée",
+  "syncedLyrics": "[00:30.00]Version longue\n[00:40.00]mauvaise durée"
+ },
+ {
+  "id": 102,
+  "name": "Lumiere du Nord",
+  "trackName": "Lumiere du Nord",
+  "artistName": "Les Inventés",
+  "albumName": "Routes",
+  "duration": 214.0,
+  "instrumental": false,
+  "plainLyrics": null,
+  "syncedLyrics": "[ar:Les Inventés]\n[ti:Lumière du Nord]\n[length:03:34]\n[00:12.40]Sur la route du nord\n[00:15.90]Les phares dans le brouillard\n\n[00:19.05][01:02.50]On suit la lumière\n[00:24.00]\n[00:31.2]Un matin <00:32.00>tranquille\n[01:10.00]\n"
+ },
+ {
+  "id": 103,
+  "name": "Lumière du Nord (Live)",
+  "trackName": "Lumière du Nord (Live)",
+  "artistName": "Les Inventés",
+  "albumName": "En concert",
+  "duration": 214.0,
+  "instrumental": false,
+  "plainLyrics": "En public",
+  "syncedLyrics": "[00:05.00]En public"
+ },
+ {
+  "id": 104,
+  "name": "Lumière du Nord",
+  "trackName": "Lumière du Nord",
+  "artistName": "Autre Groupe",
+  "albumName": "Ailleurs",
+  "duration": 214.0,
+  "instrumental": false,
+  "plainLyrics": "Un autre groupe",
+  "syncedLyrics": "[00:05.00]Un autre groupe"
+ },
+ {
+  "id": 105,
+  "name": "Lumière du Nord",
+  "trackName": "Lumière du Nord",
+  "artistName": "Les Inventés",
+  "albumName": "Routes",
+  "duration": 216.0,
+  "instrumental": false,
+  "plainLyrics": "Sur la route du nord\nOn suit la lumière",
+  "syncedLyrics": null
+ }
+]
