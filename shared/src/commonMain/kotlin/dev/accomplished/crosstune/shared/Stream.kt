@@ -8,6 +8,11 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.util.date.getTimeMillis
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -46,6 +51,9 @@ import kotlinx.coroutines.sync.withLock
  * @property durationMs la durée de la piste en millisecondes (0 si inconnue).
  * @property expiresAtEpochMs l'instant où l'adresse cesse de marcher, en millisecondes depuis 1970.
  * @property clientName le client YouTube qui a fourni l'adresse (« VISIONOS », « IOS »…).
+ * @property fromCache vrai si l'adresse vient du cache (déjà obtenue et vérifiée) : aucune requête.
+ * @property fetchMs le temps passé dans les requêtes player à YouTube pour l'obtenir (0 si cache).
+ * @property checkMs le temps passé à la vérifier (dernier octet ; 0 si cache ou déjà vérifiée).
  */
 data class AudioStream(
     val videoId: String,
@@ -58,6 +66,9 @@ data class AudioStream(
     val durationMs: Long,
     val expiresAtEpochMs: Long,
     val clientName: String,
+    val fromCache: Boolean = false,
+    val fetchMs: Long = 0,
+    val checkMs: Long = 0,
 )
 
 /**
@@ -129,23 +140,48 @@ internal class StreamResolver(
     private val check: suspend (AudioStream) -> Boolean,
     private val now: () -> Long = ::getTimeMillis,
     private var visitorData: String? = null,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val cache = mutableMapOf<String, AudioStream>()
+    /**
+     * Les résolutions en cours, par videoId. CrossTune prépare les titres suivants à l'avance : si
+     * l'utilisateur touche « Suivant » pendant que l'adresse de ce titre est déjà demandée, il
+     * attend cette demande-là au lieu d'en lancer une seconde (deux fois plus de requêtes à YouTube,
+     * pour rien).
+     */
+    private val inFlight = mutableMapOf<String, Deferred<AudioStream>>()
     private val mutex = Mutex()
 
     suspend fun resolve(videoId: String): AudioStream {
-        mutex.withLock {
-            cache[videoId]?.let { if (now() < it.expiresAtEpochMs - EXPIRY_MARGIN_MS) return it }
+        val pending = mutex.withLock {
+            cache[videoId]?.let {
+                if (now() < it.expiresAtEpochMs - EXPIRY_MARGIN_MS) return it.copy(fromCache = true, fetchMs = 0, checkMs = 0)
+            }
+            inFlight[videoId] ?: scope.async {
+                try {
+                    resolveUncached(videoId).also { stream -> mutex.withLock { cache[videoId] = stream } }
+                } finally {
+                    mutex.withLock { inFlight.remove(videoId) }
+                }
+            }.also { inFlight[videoId] = it }
         }
-        val stream = resolveUncached(videoId)
-        mutex.withLock { cache[videoId] = stream }
-        return stream
+        // La demande tourne dans [scope], pas dans la coroutine de l'appelant : si celui-ci est
+        // annulé (la préparation d'un titre retiré de la file), la demande continue pour les autres
+        // qui l'attendent, et son résultat finit dans le cache.
+        return pending.await()
     }
 
     fun forget(videoId: String) {
         // tryLock : forget est appelé depuis Swift sans attendre ; au pire, l'adresse expirera.
-        if (mutex.tryLock()) try { cache.remove(videoId) } finally { mutex.unlock() }
+        if (mutex.tryLock()) try {
+            cache.remove(videoId)
+        } finally {
+            mutex.unlock()
+        }
     }
+
+    /** Le temps passé dans les requêtes player et dans la vérification, pour le journal de l'app. */
+    private class Timing(var fetchMs: Long = 0, var checkMs: Long = 0)
 
     /**
      * Essaie chaque client dans l'ordre. Si tous échouent alors que le visitorData était ancien, on
@@ -154,20 +190,23 @@ internal class StreamResolver(
      */
     private suspend fun resolveUncached(videoId: String): AudioStream {
         val attempts = mutableListOf<String>()
+        val timing = Timing()
         val hadVisitorData = looksLikeVisitorData(visitorData)
-        if (!hadVisitorData) mintVisitorData(videoId, attempts)
-        tryClients(videoId, attempts)?.let { return it }
-        if (hadVisitorData && mintVisitorData(videoId, attempts)) {
-            tryClients(videoId, attempts)?.let { return it }
+        if (!hadVisitorData) mintVisitorData(videoId, attempts, timing)
+        tryClients(videoId, attempts, timing)?.let { return it.withTiming(timing) }
+        if (hadVisitorData && mintVisitorData(videoId, attempts, timing)) {
+            tryClients(videoId, attempts, timing)?.let { return it.withTiming(timing) }
         }
         throw StreamUnavailableException(videoId, attempts)
     }
 
-    private suspend fun tryClients(videoId: String, attempts: MutableList<String>): AudioStream? {
+    private fun AudioStream.withTiming(timing: Timing) = copy(fetchMs = timing.fetchMs, checkMs = timing.checkMs)
+
+    private suspend fun tryClients(videoId: String, attempts: MutableList<String>, timing: Timing): AudioStream? {
         for (client in clients) {
             val name = clientLabel(client)
             val outcome = try {
-                tryClient(client, videoId)
+                tryClient(client, videoId, timing)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -187,9 +226,10 @@ internal class StreamResolver(
         data class Refused(val reason: String) : Outcome
     }
 
-    private suspend fun tryClient(client: YouTubeClient, videoId: String): Outcome {
+    private suspend fun tryClient(client: YouTubeClient, videoId: String, timing: Timing): Outcome {
         val asked = now()
         val answer = fetchPlayer(client, videoId, visitorData)
+        timing.fetchMs += now() - asked
         val status = answer.playabilityStatus
         if (status.status != "OK") {
             return Outcome.Refused("refusé (${status.status}${status.reason?.let { ", $it" }.orEmpty()})")
@@ -212,12 +252,18 @@ internal class StreamResolver(
             expiresAtEpochMs = asked + data.expiresInSeconds * 1000L,
             clientName = clientLabel(client),
         )
-        return if (check(stream)) Outcome.Found(stream)
+        // Une seule vérification par adresse : ensuite elle est servie par le cache (ou par la
+        // demande déjà en cours, voir [inFlight]) jusqu'à peu avant son expiration.
+        val checkStarted = now()
+        val passed = check(stream)
+        timing.checkMs += now() - checkStarted
+        return if (passed) Outcome.Found(stream)
         else Outcome.Refused("adresse refusée à la vérification (fin du fichier)")
     }
 
     /** Obtient un visitorData neuf ; faux si YouTube n'en a pas donné. */
-    private suspend fun mintVisitorData(videoId: String, attempts: MutableList<String>): Boolean {
+    private suspend fun mintVisitorData(videoId: String, attempts: MutableList<String>, timing: Timing): Boolean {
+        val started = now()
         val fresh = try {
             fetchPlayer(VISITOR_CLIENT, videoId, null).responseContext.visitorData
         } catch (e: CancellationException) {
@@ -225,6 +271,8 @@ internal class StreamResolver(
         } catch (e: Exception) {
             attempts += "visitorData : erreur ${e::class.simpleName}"
             null
+        } finally {
+            timing.fetchMs += now() - started
         }
         if (!looksLikeVisitorData(fresh)) return false
         visitorData = fresh

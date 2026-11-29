@@ -3,6 +3,8 @@ package dev.accomplished.crosstune.shared
 import com.zionhuang.innertube.YouTube
 import com.zionhuang.innertube.models.YouTubeClient
 import com.zionhuang.innertube.models.response.PlayerResponse
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -164,7 +166,10 @@ class StreamTest {
         assertEquals(1, asked.size)
 
         clock = first.expiresAtEpochMs - EXPIRY_MARGIN_MS - 1
-        assertEquals(first, resolver.resolve("gAjR4_CbPpQ"))
+        val cached = resolver.resolve("gAjR4_CbPpQ")
+        assertEquals(first.url, cached.url)
+        assertTrue(cached.fromCache)
+        assertEquals(0, cached.fetchMs + cached.checkMs)
         assertEquals(1, asked.size, "encore valide : pas de nouvelle requête")
 
         clock = first.expiresAtEpochMs - EXPIRY_MARGIN_MS
@@ -179,5 +184,14 @@ class StreamTest {
         resolver.forget("gAjR4_CbPpQ")
         resolver.resolve("gAjR4_CbPpQ")
         assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun deuxDemandesSimultaneesNeFontQuUneRequete() = runTest {
+        val resolver = resolver(answers = { recorded }, visitorData = "CgtANCIEN")
+        // La préparation du titre suivant et un toucher sur « Suivant » au même moment.
+        val both = listOf(async { resolver.resolve("gAjR4_CbPpQ") }, async { resolver.resolve("gAjR4_CbPpQ") }).awaitAll()
+        assertEquals(1, asked.size, "la seconde demande attend la première")
+        assertEquals(both[0].url, both[1].url)
     }
 }

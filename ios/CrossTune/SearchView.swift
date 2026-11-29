@@ -132,8 +132,13 @@ struct SearchView: View {
     /// - `-simulateRouteLoss 10` : 10 s après le lancement, fait comme si les écouteurs étaient débranchés ;
     /// - `-pauseFor "10:30"` : 10 s après le lancement, pause de 30 s puis reprise ;
     /// - `-chainTracks 3` (étape 8) : pour chacun des 3 premiers titres de la file, une fois la
-    ///   lecture partie, saute à 25 s de la fin ; le titre suivant (préparé vers 20 s avant la fin)
-    ///   doit démarrer seul. Le journal dit « Suivant prêt à l'avance » puis « Enchaînement n°… » ;
+    ///   lecture partie, saute à 25 s de la fin ; le titre suivant (préparé dès le début du titre)
+    ///   doit démarrer seul. Le journal dit « Préparé à l’avance » puis « Enchaînement n°… » ;
+    /// - `-skipScript "next far near"` (mesure du saut de titre) : une fois la radio arrivée, pour
+    ///   chaque mot, attend que le titre joue depuis 4 s puis : `next` touche « Suivant » ; `far`
+    ///   saute au 5e titre plus loin dans la file (jamais préparé) ; `near` se place à 25 s de la
+    ///   fin, attend 7 s (le suivant se prépare) puis touche « Suivant ». Le journal donne
+    ///   « Saut n°… : premier son en … ms » ;
     /// - `-openQueue YES` : ouvre l'écran de la file dans le lecteur plein écran ;
     /// - `-skipToQueueIndex 47` : une fois la radio arrivée, saute au titre n°47 de la file ; s'il
     ///   reste alors 3 titres ou moins, la page suivante de la radio doit être demandée.
@@ -162,6 +167,10 @@ struct SearchView: View {
                 try? await Task.sleep(for: .milliseconds(200))
             }
             if skipTo < player.queue.entries.count { player.jump(to: player.queue.entries[skipTo]) }
+        }
+        if let script = defaults.string(forKey: "skipScript") {
+            await runSkipScript(script)
+            return
         }
         let chain = defaults.integer(forKey: "chainTracks")
         if chain > 0 {
@@ -207,6 +216,35 @@ extension SearchView {
                 try? await Task.sleep(for: .milliseconds(200))
                 waited += 1
             }
+        }
+    }
+
+    /// Voir `runDebugScenarioIfAsked` (`-skipScript`).
+    fileprivate func runSkipScript(_ script: String) async {
+        // La radio d'abord (20 s au plus), pour avoir des titres où sauter.
+        for _ in 0..<100 where player.queue.entries.count < 12 {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        for word in script.split(separator: " ") {
+            // Le titre en cours joue depuis 4 s (60 s au plus).
+            for _ in 0..<300 {
+                if player.status == .playing, player.position >= 4, player.duration > 40 { break }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            guard player.status == .playing else { return }
+            switch word {
+            case "far":
+                guard let index = player.queue.currentIndex, index + 5 < player.queue.entries.count else { return }
+                player.jump(to: player.queue.entries[index + 5])
+            case "near":
+                player.seek(to: player.duration - 25)
+                try? await Task.sleep(for: .seconds(7))
+                player.next()
+            default:
+                player.next()
+            }
+            // Laisse le temps au nouveau titre de démarrer avant le mot suivant.
+            try? await Task.sleep(for: .seconds(1))
         }
     }
 

@@ -141,3 +141,72 @@ Ce qui a été reproduit sur le simulateur, et corrigé :
 `preferredForwardBufferDuration` ne change rien pour un fichier MP4 simple. Sur un iPhone en réseau
 mobile lent, un déplacement au-delà de ce qui est chargé fera une nouvelle requête : curl dit
 qu'elle doit réussir, mais seul le journal de l'iPhone le confirmera.
+
+## Passage au titre suivant (mesures du 29 nov. 2026)
+
+Sur l'iPhone, toucher « Suivant » (ou un titre de la file) mettait un temps perceptible avant le
+premier son. Objectif : moins de 500 ms sur une bonne connexion, quand le titre a été préparé.
+
+**Comment c'est mesuré.** `PlayerController` note chaque étape d'un saut de titre, en ms depuis le
+toucher : adresse obtenue (avec, côté Kotlin, le temps des requêtes player et de la vérification du
+dernier octet, champs `fetchMs` et `checkMs` d'`AudioStream`), `AVPlayerItem` créé et donné à
+AVPlayer, `readyToPlay`, lecture lancée (`timeControlStatus` = `playing`, donc rate > 0) et
+**premier son**, c'est-à-dire la position qui franchit 0,05 s (`addBoundaryTimeObserver`). Le
+chiffre retenu comprend donc ces 50 ms de musique déjà jouée. Une ligne de journal par saut
+(« Saut n°… : premier son en X ms… ») et un intervalle « Saut de titre » pour Instruments
+(`OSSignposter`). Scénario Debug : `-skipScript "next far near …"` (voir CLAUDE.md), sur le
+simulateur iPhone 17 (iOS 26.5), Wi-Fi du Mac, radio de « daft punk ».
+
+- `next` : « Suivant » 4 s après le début d'un titre ;
+- `far` : saut au 5e titre plus loin dans la file (jamais préparé, ni avant ni après) ;
+- `near` : « Suivant » à 18 s de la fin, une fois le suivant préparé.
+
+**Avant** (préparation du seul titre suivant, à 20 s de la fin) :
+
+| Cas | Premier son | Adresse (requêtes player + vérification) | readyToPlay | rate > 0 |
+|---|---|---|---|---|
+| `next` (non préparé) | 755, 949, 909 ms | 194, 408, 192 ms (124+52, 135+258, 115+64) | 596, 785, 754 ms | 630, 827, 791 ms |
+| `far` (non préparé) | 902, 811, 1 443 ms | 498, 278, 380 ms (93+363, 104+164, 97+272) | 731, 682, 1 295 ms | 781, 690, 1 319 ms |
+| `near` (préparé) | 189, 184, 185 ms | 2-3 ms | 64-73 ms | 64-73 ms |
+
+Ce que ça montre : sans préparation, l'adresse coûte 0,2 à 0,5 s (une requête player d'environ
+100 ms, puis la vérification du dernier octet, 50 à 360 ms), et AVFoundation met encore 0,35 à
+0,9 s à lire l'en-tête du fichier (`readyToPlay`). Une piste préparée (adresse + `AVURLAsset` dont
+`isPlayable` et `duration` sont déjà chargés) supprime les deux. Le reste (~120 ms entre rate > 0 et
+la position à 0,05 s, dont 50 ms de musique) est le démarrage de la sortie audio.
+
+**Ce qui a changé** :
+
+1. Les **3 titres suivants** sont préparés (adresse et piste) dès que le titre en cours joue, et
+   après chaque changement de la file (ajout, retrait, déplacement, arrivée de la radio). Ceux qui
+   sortent des 3 prochains sont oubliés. Une adresse vaut ~6 h ; au moment de jouer, une piste
+   préparée dont l'adresse expire dans moins d'une minute est jetée (nouvelle adresse).
+2. Côté Kotlin, `streamUrl` **rejoint une demande déjà en cours** pour le même titre au lieu d'en
+   lancer une seconde (« Suivant » touché pendant la préparation) : une seule requête player et
+   une seule vérification par adresse ; ensuite le cache la sert jusqu'à 10 min avant son
+   expiration. La vérification du dernier octet (coupure vers 1 Mo) est gardée, une fois par
+   adresse.
+3. `playImmediately(atRate: 1)` au lieu de `play()` au démarrage d'un titre : une fois sur dix
+   environ, une piste préparée attendait 0,4 s de plus (`AVPlayerWaitingToMinimizeStallsReason`,
+   enchaînement mesuré à 587 ms). `automaticallyWaitsToMinimizeStalling` reste actif pour les
+   blocages en cours de lecture. `preferredForwardBufferDuration` n'a pas été touché : le temps
+   entre `readyToPlay` et rate > 0 était presque toujours de 0 à 50 ms.
+4. Pas d'`AVPlayerItem` créé à l'avance : sa création prend 2 à 4 ms ; ce qui comptait, c'était
+   l'en-tête lu par l'`AVURLAsset`, préparé, lui.
+
+**Après** :
+
+| Cas | Premier son | Adresse | readyToPlay | rate > 0 |
+|---|---|---|---|---|
+| `next` (maintenant préparé) | 183, 185, 200, 203, 209, 186, 190, 188, 195 ms | 3-5 ms (piste préparée) | 61-80 ms | 48-80 ms |
+| `far` (non préparé) | 704, 1 862, 566 ms | 227, 235, 336 ms (110+106, 86+138, 121+202) | 579, 1 362, 446 ms | 579, 1 740, 446 ms |
+| Enchaînement en fin de titre (`-chainTracks 4`) | 161, 149, 150, 246 ms | 2-7 ms | 34-55 ms | 19-53 ms |
+
+« Suivant » passe de **0,75-0,95 s à ~0,19 s**, même touché juste après le début d'un titre ; un
+saut plus loin que les 3 titres préparés reste à 0,6-1,9 s (le réseau : requête player,
+vérification, en-tête). Coût : au plus 3 titres préparés à l'avance, soit pour chacun une requête
+player, une vérification et la lecture de l'en-tête (quelques Ko) ; un titre préparé puis sauté
+(saut lointain, file réordonnée) est une requête perdue.
+
+À confirmer sur l'iPhone, en 4G : ces chiffres viennent du Wi-Fi du Mac, et le simulateur
+télécharge tout le fichier d'un coup.

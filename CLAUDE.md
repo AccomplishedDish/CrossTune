@@ -263,8 +263,10 @@ prouve la lecture écran verrouillé.
 
 **File d'attente (étape 8).** `QueueModel.swift` : la file (titres, place du titre en cours,
 radio), sans AVPlayer, testée par `CrossTuneTests/QueueModelTests.swift`. `PlayerController` la
-joue : fin d'un titre → le suivant ; 20 s avant la fin, adresse et piste du suivant préparées
-(« Suivant prêt à l'avance ») ; 3 titres restants ou moins → page suivante de la radio.
+joue : fin d'un titre → le suivant ; dès qu'un titre joue, adresse et piste des 3 suivants
+préparées (« Préparé à l'avance (n°k à venir) ») ; 3 titres restants ou moins → page suivante de
+la radio. Chaque saut de titre est mesuré du toucher au premier son (« Saut n°… : premier son en
+X ms », signposts « Saut de titre » dans Instruments) ; scénario Debug `-skipScript "next far near"`.
 `QueueView.swift` : l'écran de la file (bouton ≡ du lecteur plein écran). Arguments Debug :
 `-chainTracks 3` (saute à 25 s de la fin de 3 titres de suite ; le journal donne « Enchaînement n°…
 joue X ms après la fin du précédent »), `-openQueue YES`, `-skipToQueueIndex 47`.
@@ -307,6 +309,9 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
 - [ ] (Étape 8) Appui long sur un résultat : « Lire ensuite » et « Ajouter à la file ».
 - [ ] (Étape 8) Laisser jouer la radio longtemps écran verrouillé (≥ 1 h) : elle charge sa page
   suivante sans s'arrêter.
+- [ ] (Saut de titre) En 4G puis en Wi-Fi, toucher « Suivant » quelques secondes après le début
+  d'un titre : le son démarre en moins d'une demi-seconde (journal : « Saut n°… : premier son en
+  X ms », « piste préparée ») ; pas de coupure ni de blocage juste après le démarrage.
 
 ## Installer sur mon iPhone
 
@@ -440,3 +445,12 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   réglé par `@unchecked Sendable` (objet immuable) ; `EditButton` s'affichait « Edit » (l'app ne
   déclare pas de langue), remplacé par un bouton « Modifier ». Glisser et réordonner au doigt non
   vérifiables avec `simctl` : dans les tests iPhone. Capture : `docs/captures/etape-8.png`.
+- **Saut de titre plus rapide** (29 nov. 2026) : mesuré du toucher au premier son (journal
+  « Saut n°… » et signposts, `-skipScript`). Avant : « Suivant » 4 s après le début d'un titre
+  0,75-0,95 s (adresse 0,2-0,4 s dont vérification 50-260 ms, puis en-tête lu par AVFoundation
+  0,4-0,6 s) ; titre préparé ~0,19 s. Les 3 titres suivants sont maintenant préparés (adresse et
+  `AVURLAsset` chargé) dès que le titre en cours joue et après chaque changement de la file ;
+  `streamUrl` rejoint une demande déjà en cours (une requête et une vérification par adresse) ;
+  `playImmediately` évite une attente de tampon de 0,4 s (1 fois sur 10). Après : « Suivant »
+  183-209 ms, enchaînements 149-246 ms ; saut au-delà des 3 préparés inchangé (0,6-1,9 s).
+  Détails : `docs/reference-youtube/lecture-ios.md`, « Passage au titre suivant ».
