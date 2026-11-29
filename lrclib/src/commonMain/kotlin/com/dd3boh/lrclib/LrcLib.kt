@@ -4,6 +4,7 @@ import com.dd3boh.lrclib.models.Track
 import com.dd3boh.lrclib.models.bestMatchingFor
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
@@ -12,14 +13,29 @@ import io.ktor.client.request.parameter
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import kotlin.jvm.JvmInline
 import kotlin.math.abs
 
 /**
  * Source: https://github.com/Malopieds/InnerTune
  */
 object LrcLib {
-    private val client by lazy {
-        HttpClient {
+    private var clientOrNull: HttpClient? = null
+
+    /**
+     * Le client HTTP, créé au premier usage avec le moteur de la plateforme ([platformEngine]).
+     * `internal` : seul ce module (et ses tests) peut le remplacer, par exemple par un client
+     * construit sur le MockEngine de Ktor. L'API publique de [LrcLib] ne change pas.
+     */
+    internal var client: HttpClient
+        get() = clientOrNull ?: createClient(platformEngine().create()).also { clientOrNull = it }
+        set(value) {
+            clientOrNull = value
+        }
+
+    /** Le client tel qu'InterTune le configure, sur le moteur [engine] donné. */
+    internal fun createClient(engine: HttpClientEngine) =
+        HttpClient(engine) {
             install(ContentNegotiation) {
                 json(
                     Json {
@@ -35,7 +51,6 @@ object LrcLib {
 
             expectSuccess = true
         }
-    }
 
     private suspend fun queryLyrics(
         artist: String,

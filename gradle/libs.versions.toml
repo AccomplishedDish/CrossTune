@@ -1,6 +1,8 @@
 [versions]
 kotlin = "2.2.21"
 ktor = "3.3.1"
+# Coroutines : version alignée sur celle qu'utilise Ktor 3.3.x.
+coroutines = "1.10.2"
 
 [libraries]
 ktor-client-core = { group = "io.ktor", name = "ktor-client-core", version.ref = "ktor" }
@@ -8,6 +10,13 @@ ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.r
 ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-content-negotiation", version.ref = "ktor" }
 ktor-client-encoding = { group = "io.ktor", name = "ktor-client-encoding", version.ref = "ktor" }
 ktor-serialization-json = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
+# Moteur HTTP d'Apple (NSURLSession), pour les cibles iOS des modules Kotlin Multiplatform.
+ktor-client-darwin = { group = "io.ktor", name = "ktor-client-darwin", version.ref = "ktor" }
+# Faux moteur HTTP pour les tests : il renvoie des réponses écrites à l'avance, sans réseau.
+ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
+
+# Tests multiplateformes : runTest exécute du code suspend dans un test.
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 
 brotli = { group = "org.brotli", name = "dec", version = "0.1.2" }
 

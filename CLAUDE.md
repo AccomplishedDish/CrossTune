@@ -40,7 +40,7 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 2.**
+**Étape courante : 3.**
 
 | # | Étape | Commit | Comment vérifier |
 |---|---|---|---|
@@ -62,10 +62,41 @@ SABR, reconnaissance de musique (`fingerprint`).
 
 ## Organisation du dépôt
 
-- `innertube/`, `kugou/`, `lrclib/`, `lastfm/`, `fingerprint/` : modules Kotlin/JVM à porter en KMP.
+- `lrclib/` : module KMP (cibles `jvm`, `iosArm64`, `iosSimulatorArm64`), le modèle pour les suivants.
+- `innertube/`, `kugou/`, `lastfm/`, `fingerprint/` : modules Kotlin/JVM à porter en KMP.
 - `innertubex/` : sous-module git, déjà KMP avec cibles iOS (pas encore inclus dans le build Gradle).
 - `resources/web/` : `po_token.html` et le solveur JavaScript (`solver/`, avec sa `LICENSE`), pour l'étape 10.
 - `docs/` : analyse, règles de fork, licences tierces, notes sur YouTube.
+
+## Comment est fait un module KMP
+
+Modèle : [`lrclib/`](lrclib/). Un module Kotlin Multiplatform compile **un seul code source** pour
+plusieurs plateformes. Ce qui ne peut pas être commun (le moteur HTTP, l'accès aux fichiers…) est
+placé dans le dossier de sa plateforme.
+
+```
+lrclib/
+├── build.gradle.kts          kotlin("multiplatform") ; cibles jvm(), iosArm64(), iosSimulatorArm64()
+└── src/
+    ├── commonMain/kotlin/    le code du module, pour toutes les cibles : jamais d'import java.*
+    ├── commonTest/kotlin/    les tests, exécutés sur chaque cible (jvmTest et iosSimulatorArm64Test)
+    ├── jvmMain/kotlin/       code propre à la JVM (ici : le moteur Ktor OkHttp)
+    └── iosMain/kotlin/       code propre à iOS, commun à iosArm64 et iosSimulatorArm64 (ici : Darwin)
+```
+
+- **`expect` / `actual`** : `commonMain` déclare `internal expect fun platformEngine()` sans la
+  définir ; `jvmMain` et `iosMain` fournissent chacun leur `actual fun platformEngine()`. Nommer ces
+  fichiers `Nom.jvm.kt` et `Nom.ios.kt`.
+- **Dépendances** : dans `kotlin { sourceSets { commonMain.dependencies { … } } }`, seulement des
+  bibliothèques multiplateformes ; les autres vont dans `jvmMain` ou `iosMain`. Versions dans
+  `gradle/libs.versions.toml`.
+- **Tests sans réseau** : le client HTTP est construit par une fonction `internal` qui reçoit le
+  moteur, pour que les tests lui passent un `MockEngine` (`ktor-client-mock`). Le code suspend se
+  teste avec `runTest` (`kotlinx-coroutines-test`), les assertions avec `kotlin("test")`.
+- **Vérifier** : `./gradlew :<module>:allTests` lance les tests JVM et ceux du simulateur iOS ; les
+  résultats sont dans `<module>/build/test-results/`.
+- **Garder l'API publique** et le nom de paquet d'InterTune ; les ajouts pour les tests restent
+  `internal`.
 
 ## Conventions
 
@@ -84,3 +115,8 @@ SABR, reconnaissance de musique (`fingerprint`).
   déplacés dans `resources/web/` ; Gradle allégé (`rootProject.name = "CrossTune"`) ; `CREDITS.md`
   ajouté. Paquet de `fingerprint` renommé de `com.dd3boh.outertune.fingerprint` en
   `com.dd3boh.fingerprint`.
+- **Étape 2** (29 nov. 2026) : `lrclib` en KMP (`jvm`, `iosArm64`, `iosSimulatorArm64`) ; code dans
+  `commonMain`, moteur Ktor OkHttp (`jvmMain`) ou Darwin (`iosMain`) choisi par `expect`/`actual` ;
+  7 tests `MockEngine` dans `commonTest`, verts sur la JVM et le simulateur. `xcode-select` pointe
+  vers les Command Line Tools, donc `xcrun simctl` échoue dans le terminal. Gradle trouve Xcode
+  tout seul ; `xcodebuild` (étape 4) demandera `sudo xcode-select -s /Applications/Xcode.app`.

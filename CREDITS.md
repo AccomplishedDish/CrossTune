@@ -12,7 +12,8 @@ dans chaque fichier repris.
 | [InnerTubeX](https://github.com/MetrolistGroup/innertubex) (Metrolist) | Sous-module `innertubex/` : client InnerTube multiplateforme, déchiffrement des URL, PoToken, SABR | GPL-3.0 (`innertubex/LICENSE`) |
 | [yt-dlp/ejs](https://github.com/yt-dlp/ejs) | Scripts du solveur de défis JavaScript, `resources/web/solver/` | Unlicense (`resources/web/solver/LICENSE`) ; ses dépendances groupées : ISC et MIT |
 | [QuickJS](https://bellard.org/quickjs/) et [quickjs-kt](https://github.com/dokar3/quickjs-kt) | Moteur JavaScript utilisé par `innertubex`, y compris sur iOS | MIT / Apache-2.0 (à confirmer à l'étape 3) |
-| [Ktor](https://github.com/ktorio/ktor) (JetBrains) | Client HTTP multiplateforme de tous les modules | Apache-2.0 |
+| [Ktor](https://github.com/ktorio/ktor) (JetBrains) | Client HTTP multiplateforme de tous les modules, avec ses moteurs OkHttp (JVM) et Darwin (iOS), et `ktor-client-mock` pour les tests | Apache-2.0 |
+| [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) (JetBrains) | `kotlinx-coroutines-test` (`runTest`) pour les tests multiplateformes | Apache-2.0 |
 | [Gramophone](https://github.com/FoedusProgramme/Gramophone) | Analyseur de paroles LRC, si on le porte (étape 9) ; voir `docs/Modules.md` | GPL-3.0 |
 
 Autres codes tiers repris par InterTune et leurs licences : voir [`docs/Modules.md`](docs/Modules.md)
