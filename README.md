@@ -8,7 +8,7 @@ An iOS port of [InterTune](https://github.com/ItzSkyeYT/InterTune), a free and o
 
 CrossTune aims to bring InterTune to iPhone. The plan is to share as much code as possible with the Android app through Kotlin Multiplatform (the YouTube Music, lyrics and Last.fm modules), with a native iOS app on top.
 
-Right now this repository still contains the Android app it was forked from, renamed. The iOS work will build on it step by step.
+The Android app it was forked from has been removed: this repository keeps only the modules to port (`innertube`, `lrclib`, `kugou`, `lastfm`, `fingerprint` and the `innertubex` submodule). The iOS work will build on them step by step. See [CREDITS.md](CREDITS.md) for everything it is built on.
 
 ## Based on
 
