@@ -24,6 +24,11 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
   installer par sideload (AltStore, SideStore).
 - **Ne jamais modifier `~/Developer/InterTune`** : c'est le clone de référence, en lecture seule.
   Toutes les commandes (Gradle, Xcode, git) s'exécutent dans CrossTune.
+- **Vérifications sans contrôle de l'ordinateur** : ne jamais demander le contrôle de l'ordinateur,
+  l'accessibilité, l'enregistrement d'écran, ni utiliser AppleScript ou System Events. Le
+  simulateur se pilote uniquement avec `xcrun simctl`. Ce qui ne peut pas se vérifier ainsi (écran
+  verrouillé, son, appels) va dans la liste des tests à faire sur l'iPhone (« Tests iPhone en
+  attente »).
 
 ## Décisions prises
 
@@ -272,6 +277,18 @@ et `System`) :
    repart à la même position (« Adresse expirée pendant la pause »).
 7. Déplacer la barre dans l'app sur réseau mobile, loin de ce qui est chargé (voir le diagnostic
    du déplacement) ; en cas d'échec, récupérer le journal.
+
+## Tests iPhone en attente
+
+Ce que le simulateur ne peut pas prouver (voir les contraintes). Cocher au fur et à mesure, journal
+ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
+
+- [ ] Appel ou Siri pendant la lecture : pause, puis reprise seule à la fin de l'interruption.
+- [ ] Pause d'une nuit, puis reprise : la chanson repart à la même position (« Adresse expirée
+  pendant la pause »).
+- [ ] Débranchement des écouteurs ou coupure du Bluetooth : pause, pas de son sur le haut-parleur.
+- [ ] Déplacement dans la chanson en 4G, loin de ce qui est chargé : la lecture reprend à la
+  nouvelle position.
 
 ## Installer sur mon iPhone
 
