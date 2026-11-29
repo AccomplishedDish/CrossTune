@@ -41,12 +41,16 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 - **Kotlin 2.4.20, Ktor 3.6.0, coroutines 1.11.0, Gradle 9.8.0** : alignés sur `innertubex`, car
   Kotlin/Native ne lit pas les klib d'un compilateur plus récent que le sien.
 - `Shared.xcframework` est un framework **statique** (rien à embarquer ni à signer à part).
+- Projet Xcode **généré par XcodeGen** depuis `ios/project.yml` (source de vérité) ; le
+  `.xcodeproj` n'est pas versionné. **Swift 6** (vérification stricte de la concurrence).
+- Xcode compile le Kotlin lui-même par `./gradlew :shared:embedAndSignAppleFrameworkForXcode`
+  (phase de build, `ios/scripts/compile-kotlin.sh`) : une seule tranche, celle de la destination.
 
 ## Plan d'étapes
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 4.**
+**Étape courante : 5.**
 
 | # | Étape | Commit | Comment vérifier |
 |---|---|---|---|
@@ -70,13 +74,16 @@ SABR, reconnaissance de musique (`fingerprint`).
 
 - `lrclib/` : module KMP (cibles `jvm`, `iosArm64`, `iosSimulatorArm64`), le modèle pour les suivants.
 - `innertube/`, `kugou/`, `lastfm/`, `fingerprint/` : modules Kotlin/JVM à porter en KMP.
+- `ios/` : l'app SwiftUI. `project.yml` (XcodeGen), `CrossTune/` (code Swift et `Assets.xcassets`),
+  `scripts/compile-kotlin.sh` (phase de build) et `scripts/make-icon.swift` (icône provisoire).
 - `shared/` : module KMP « façade » appelé par l'app SwiftUI ; dépend d'`innertubex` et de `lrclib` ;
   produit `Shared.xcframework` (voir « Pont Kotlin vers Swift »).
 - `innertubex/` : sous-module git de Metrolist, déjà KMP avec cibles iOS. Branché par
   `includeBuild("innertubex")` (`settings.gradle.kts`) : **ne jamais modifier ses fichiers**. Ses
   tâches se lancent avec le préfixe `:innertubex:` (par exemple `./gradlew :innertubex:iosSimulatorArm64Test`).
 - `resources/web/` : `po_token.html` et le solveur JavaScript (`solver/`, avec sa `LICENSE`), pour l'étape 10.
-- `docs/` : analyse, règles de fork, licences tierces, notes sur YouTube.
+- `docs/` : analyse, règles de fork, licences tierces, notes sur YouTube ; `docs/captures/` : une
+  capture d'écran par étape.
 
 ## Comment est fait un module KMP
 
@@ -145,6 +152,67 @@ let texte = try await innertubexCheck()
   on garde donc une API `shared` simple, faite de types à nous.
 - Kotlin a son propre ramasse-miettes : les objets Kotlin vivent tant que Swift les référence.
 
+## App iOS
+
+**Générer et ouvrir le projet** (après un clone, ou après avoir modifié `project.yml` ou
+ajouté/supprimé un fichier Swift) :
+
+```
+brew install xcodegen        # une seule fois
+cd ios && xcodegen generate && open CrossTune.xcodeproj
+```
+
+**Compiler et lancer sur le simulateur**, en ligne de commande :
+
+```
+cd ios
+xcodebuild -scheme CrossTune -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -derivedDataPath build/DerivedData build
+xcrun simctl boot 'iPhone 17' 2>/dev/null; open -a Simulator
+xcrun simctl install booted build/DerivedData/Build/Products/Debug-iphonesimulator/CrossTune.app
+xcrun simctl launch booted dev.accomplished.crosstune
+```
+
+Dans Xcode : choisir un simulateur iPhone en haut, puis ⌘R.
+
+**Comment le Kotlin arrive dans l'app.** Avant de compiler le Swift, Xcode lance la phase
+« Compiler le code Kotlin » (`ios/scripts/compile-kotlin.sh`), qui appelle
+`./gradlew :shared:embedAndSignAppleFrameworkForXcode`. Gradle lit les variables d'Xcode
+(`CONFIGURATION`, `SDK_NAME`, `ARCHS`) et dépose `Shared.framework` dans
+`shared/build/xcode-frameworks/<Debug|Release>/<sdk>/`, où le cherche `FRAMEWORK_SEARCH_PATHS`.
+Pourquoi cette tâche plutôt que `assembleSharedXCFramework` : elle ne compile que la tranche
+nécessaire (plus rapide), toujours dans la bonne configuration, et Gradle ne refait rien si le
+Kotlin n'a pas changé. Le script choisit un JDK 21 si `JAVA_HOME` est vide (Xcode ne lit pas
+`~/.zshrc`). `ENABLE_USER_SCRIPT_SANDBOXING = NO` : le bac à sable de Xcode empêcherait Gradle
+d'écrire hors d'`ios/`. `assembleSharedXCFramework` reste utile pour la CI (étape 11).
+
+**Icône** : provisoire, dessinée par `swift ios/scripts/make-icon.swift <sortie.png>` (deux ondes
+qui se croisent). Une seule image 1024 × 1024, opaque ; Xcode en tire toutes les tailles.
+
+## Installer sur mon iPhone
+
+À faire soi-même dans Xcode, avec un Apple ID gratuit (pas besoin du programme développeur payant) :
+
+1. **Ajouter son Apple ID** : Xcode → Réglages (⌘,) → Comptes → « + » → Apple ID.
+2. **Choisir l'équipe** : ouvrir `CrossTune.xcodeproj`, cliquer sur le projet CrossTune → cible
+   CrossTune → onglet « Signing & Capabilities » → Team : « Ton nom (Personal Team) ». Laisser
+   « Automatically manage signing » coché. Si Xcode dit que l'identifiant est déjà pris, changer
+   `PRODUCT_BUNDLE_IDENTIFIER` *localement* (par exemple `dev.accomplished.crosstune.<pseudo>`).
+   Ne pas committer l'équipe : `xcodegen generate` la remet à vide (c'est voulu, `project.yml` est
+   public). Pour ne pas la ressaisir, on peut la noter dans Xcode à chaque génération.
+3. **Brancher l'iPhone** en USB (ou même Wi-Fi après un premier branchement), le déverrouiller et
+   accepter « Faire confiance à cet ordinateur ».
+4. **Activer le mode développeur** sur l'iPhone : Réglages → Confidentialité et sécurité → Mode
+   développeur → activer, redémarrer, confirmer. (L'option n'apparaît qu'après que Xcode a vu
+   l'iPhone une fois.)
+5. **Lancer** : choisir l'iPhone en haut de la fenêtre Xcode, puis ⌘R. La première compilation
+   pour l'iPhone recompile le Kotlin pour `iosArm64` (quelques minutes).
+6. **Faire confiance au développeur** au premier lancement : Réglages → Général → VPN et gestion de
+   l'appareil → ton Apple ID → « Faire confiance ». Relancer l'app.
+7. **Limite de 7 jours** : avec un Apple ID gratuit, le certificat expire au bout de 7 jours ;
+   l'app refuse alors de s'ouvrir. Il suffit de la relancer depuis Xcode (⌘R) pour la re-signer.
+   Autres limites : 3 apps installées ainsi à la fois, 10 identifiants d'app par semaine.
+
 ## Conventions
 
 - **Un commit qui fonctionne par étape**, vérifié avant de committer.
@@ -174,3 +242,11 @@ let texte = try await innertubexCheck()
   2.2.21 → 2.4.20, Ktor 3.3.1 → 3.6.0, coroutines 1.10.2 → 1.11.0 et Gradle 9.1.0 → 9.8.0, pour
   suivre `innertubex`. `Shared.xcframework` statique (QuickJS inclus). SKIE 0.10.16 adopté,
   statistiques coupées. Licences confirmées : QuickJS MIT, quickjs-kt Apache-2.0, SKIE Apache-2.0.
+- **Étape 4** (29 nov. 2026) : app SwiftUI `ios/` générée par XcodeGen 2.49.0 (`project.yml`),
+  `dev.accomplished.crosstune`, iOS 17, iPhone seul, Swift 6 sans difficulté. Phase de build
+  `embedAndSignAppleFrameworkForXcode` ; `ContentView` affiche `ping()` et `innertubexCheck()`
+  (chargement, succès, erreur avec « Réessayer »). Icône provisoire originale. Vérifié sur le
+  simulateur iPhone 17 (iOS 26.5, Xcode 26.6) : `docs/captures/etape-4.png`. `xcode-select` pointe
+  maintenant vers Xcode.app. Avertissement connu de l'éditeur de liens : les objets QuickJS
+  (quickjs-kt, via innertubex) sont compilés pour iOS 26.5 minimum alors que l'app vise iOS 17 ;
+  sans effet sur un appareil en iOS 26, à surveiller pour un iPhone resté en iOS 17/18.

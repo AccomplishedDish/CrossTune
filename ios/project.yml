@@ -1,0 +1,75 @@
+# Description du projet Xcode de CrossTune, lue par XcodeGen (https://github.com/yonaskolb/XcodeGen).
+#
+# Pourquoi XcodeGen ? Un .xcodeproj est un gros fichier illisible, plein d'identifiants aléatoires,
+# qui provoque des conflits git à chaque modification. Ce fichier-ci est court et lisible : c'est
+# la source de vérité. Le .xcodeproj en est tiré par « xcodegen generate » et n'est pas versionné.
+#
+#     cd ios && xcodegen generate && open CrossTune.xcodeproj
+#
+# Après toute modification de ce fichier (ou ajout/suppression d'un fichier Swift), relancer
+# « xcodegen generate ».
+
+name: CrossTune
+
+options:
+  bundleIdPrefix: dev.accomplished
+  deploymentTarget:
+    iOS: "17.0"
+  # Pas de groupes Xcode créés automatiquement pour des dossiers vides.
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Swift 6 : le compilateur vérifie les accès concurrents (« data races ») dès la compilation.
+    SWIFT_VERSION: "6.0"
+
+targets:
+  CrossTune:
+    type: application
+    platform: iOS
+    sources:
+      - path: CrossTune
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.accomplished.crosstune
+        PRODUCT_NAME: CrossTune
+        # 1 = iPhone seulement (2 serait l'iPad).
+        TARGETED_DEVICE_FAMILY: "1"
+
+        # Signature automatique. DEVELOPMENT_TEAM reste vide dans le dépôt : chacun choisit son
+        # équipe (son Apple ID) dans Xcode, onglet « Signing & Capabilities ». La compilation pour
+        # le simulateur n'en a pas besoin.
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+
+        # Pas de fichier Info.plist à maintenir : Xcode le génère à partir des clés INFOPLIST_KEY_*.
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: CrossTune
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+        # --- Framework Kotlin (Shared) ---
+        # La phase « Compiler le code Kotlin » ci-dessous dépose Shared.framework dans ce dossier,
+        # un sous-dossier par configuration (Debug/Release) et par SDK (iphonesimulator/iphoneos).
+        FRAMEWORK_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        # Framework statique : il suffit de le lier, rien à embarquer dans l'app.
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-framework"
+          - "Shared"
+        # Le script lance Gradle, qui lit et écrit hors du dossier ios/ : le « bac à sable » des
+        # scripts de Xcode l'en empêcherait.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    preBuildScripts:
+      - name: Compiler le code Kotlin
+        script: '"$SRCROOT/scripts/compile-kotlin.sh"'
+        # Toujours lancer le script : c'est Gradle qui sait si le code Kotlin a changé, et il ne
+        # recompile rien quand tout est à jour.
+        basedOnDependencyAnalysis: false
