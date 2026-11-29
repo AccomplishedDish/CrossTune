@@ -7,19 +7,19 @@ import com.zionhuang.innertube.models.body.*
 import com.zionhuang.innertube.utils.parseCookieString
 import com.zionhuang.innertube.utils.sha1
 import io.ktor.client.*
-import io.ktor.client.engine.okhttp.*
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.ProxyConfig
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.compression.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import io.ktor.util.collections.ConcurrentMap
+import io.ktor.util.date.getTimeMillis
 import io.ktor.util.encodeBase64
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
-import java.net.Proxy
-import java.util.*
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Provide access to InnerTube endpoints.
@@ -28,10 +28,8 @@ import java.util.concurrent.ConcurrentHashMap
 class InnerTube {
     private var httpClient = createClient()
 
-    var locale = YouTubeLocale(
-        gl = Locale.getDefault().country,
-        hl = Locale.getDefault().toLanguageTag()
-    )
+    // CrossTune : la langue du système, lue par la plateforme (InnerTube.jvm.kt, InnerTube.ios.kt).
+    var locale = systemLocale()
     var visitorData: String? = null
     var dataSyncId: String? = null
     var cookie: String? = null
@@ -52,7 +50,8 @@ class InnerTube {
     val accountId: String?
         get() = dataSyncId?.takeIf { it.isNotBlank() && "SAPISID" in cookieMap }
 
-    var proxy: Proxy? = null
+    // CrossTune : ProxyConfig de Ktor, qui est java.net.Proxy sur la JVM.
+    var proxy: ProxyConfig? = null
         set(value) {
             field = value
             httpClient.close()
@@ -70,7 +69,7 @@ class InnerTube {
      * request to the same host, so a client that had connected over IPv6 would go on sending over
      * IPv6 whatever it was told afterwards.
      */
-    private val familyClients = ConcurrentHashMap<AddressPolicy, HttpClient>()
+    private val familyClients = ConcurrentMap<AddressPolicy, HttpClient>()
 
     /**
      * The client for [policy], or the ordinary one when there is none or a proxy is set. Through a
@@ -78,7 +77,7 @@ class InnerTube {
      */
     private fun clientFor(policy: AddressPolicy?): HttpClient =
         if (policy == null || proxy != null) httpClient
-        else familyClients.computeIfAbsent(policy) { createClient(it) }
+        else familyClients.computeIfAbsent(policy) { createClient(policy) }
 
     /**
      * Clients that keep no connection, one per policy, made when first asked for: a second try of
@@ -86,7 +85,7 @@ class InnerTube {
      * On 20 Oct 2026 a request on a connection the network had dropped never answered, and the
      * same request on a new one answered at once, every time.
      */
-    private val freshClients = ConcurrentHashMap<Any, HttpClient>()
+    private val freshClients = ConcurrentMap<Any, HttpClient>()
     private val noPolicy = Any()
 
     private fun freshClientFor(policy: AddressPolicy?): HttpClient {
@@ -97,24 +96,30 @@ class InnerTube {
     var useLoginForBrowse: Boolean = false
 
     /**
-     * The pool every client but the fresh ones keeps its connections in, one for all of them so
-     * that they can be let go of at once: see [forgetIdleConnections]. A connection is kept for
-     * one family only, since the family's lookup is part of what it is kept under.
+     * CrossTune : un moteur HTTP imposé par les tests (MockEngine, sans réseau). Le changer refait
+     * les clients, comme le fait [proxy].
      */
-    private val sharedPool = okhttp3.ConnectionPool(5, 5, java.util.concurrent.TimeUnit.SECONDS)
+    internal var testEngine: HttpClientEngine? = null
+        set(value) {
+            field = value
+            proxy = proxy
+        }
 
     /**
      * Closes every idle kept connection. A request our own deadline cut was cancelled, not timed
      * out, so OkHttp never learned that its connection was dead; on a network that dropped one
      * connection silently the others idle beside it are no better, and the next client and the
      * quiet retry took them.
+     *
+     * CrossTune : le pool d'OkHttp est dans InnerTube.jvm.kt ; sur iOS, rien à faire.
      */
     fun forgetIdleConnections() {
-        runCatching { sharedPool.evictAll() }
+        forgetPlatformIdleConnections()
     }
 
     @OptIn(ExperimentalSerializationApi::class)
-    private fun createClient(policy: AddressPolicy? = null, fresh: Boolean = false) = HttpClient(OkHttp) {
+    // CrossTune : le moteur (OkHttp ou Darwin) et ses réglages viennent de platformHttpClient.
+    private fun createClient(policy: AddressPolicy? = null, fresh: Boolean = false) = httpClientFor(testEngine, proxy, policy, fresh) {
         expectSuccess = true
 
         install(ContentNegotiation) {
@@ -141,31 +146,6 @@ class InnerTube {
             requestTimeoutMillis = 30_000
         }
 
-        // A connection left idle is not used again after a few seconds. One the network dropped
-        // without a word took the next request and never answered, so a song waited the whole
-        // timeout and then failed with "unexpected error" (his phone, 20 Oct 2026); a new
-        // connection answered at once.
-        engine {
-            config {
-                // A fresh client keeps nothing: each request on a connection of its own.
-                if (fresh) connectionPool(okhttp3.ConnectionPool(0, 1, java.util.concurrent.TimeUnit.SECONDS))
-                else connectionPool(sharedPool)
-                // An HTTP/2 connection that stopped answering is found by OkHttp itself, and failed,
-                // rather than handed every request multiplexed onto it.
-                if (!fresh) pingInterval(10, java.util.concurrent.TimeUnit.SECONDS)
-            }
-        }
-
-        if (proxy != null) {
-            engine {
-                proxy = this@InnerTube.proxy
-            }
-        } else if (policy != null) {
-            engine {
-                config(keepToFamily(policy))
-            }
-        }
-
         defaultRequest {
             url(YouTubeClient.API_URL_YOUTUBE_MUSIC)
         }
@@ -183,7 +163,7 @@ class InnerTube {
                 cookie?.let { cookie ->
                     append("cookie", cookie)
                     if ("SAPISID" !in cookieMap) return@let
-                    val currentTime = System.currentTimeMillis() / 1000
+                    val currentTime = getTimeMillis() / 1000
                     val sapisidHash = sha1("$currentTime ${cookieMap["SAPISID"]} ${YouTubeClient.ORIGIN_YOUTUBE_MUSIC}")
                     append("Authorization", "SAPISIDHASH ${currentTime}_${sapisidHash} SAPISID1PHASH ${currentTime}_${sapisidHash} SAPISID3PHASH ${currentTime}_${sapisidHash}")
                 }

@@ -64,8 +64,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
-import java.net.Proxy
+import io.ktor.client.engine.ProxyConfig
+import kotlin.concurrent.Volatile
+import kotlin.jvm.JvmInline
 import kotlin.random.Random
 
 /**
@@ -73,7 +74,8 @@ import kotlin.random.Random
  * Modified from [ViMusic](https://github.com/vfsfitvnm/ViMusic)
  */
 object YouTube {
-    private val innerTube = InnerTube()
+    // CrossTune : internal plutôt que private, pour que les tests lui passent un MockEngine.
+    internal val innerTube = InnerTube()
 
     var locale: YouTubeLocale
         get() = innerTube.locale
@@ -95,7 +97,7 @@ object YouTube {
         set(value) {
             innerTube.cookie = value
         }
-    var proxy: Proxy?
+    var proxy: ProxyConfig?
         get() = innerTube.proxy
         set(value) {
             innerTube.proxy = value
@@ -112,7 +114,7 @@ object YouTube {
      * first song. Null keeps nothing.
      */
     @Volatile
-    var newPipeCacheDir: File? = null
+    var newPipeCacheDir: PlatformFile? = null
 
     /**
      * Asked before every request that changes the signed-in account: likes, saved albums and
@@ -1039,9 +1041,8 @@ object YouTube {
     }
 
     suspend fun queue(videoIds: List<String>? = null, playlistId: String? = null): Result<List<SongItem>> = runCatching {
-        if (videoIds != null) {
-            assert(videoIds.size <= MAX_GET_QUEUE_SIZE) // Max video limit
-        }
+        // CrossTune : InterTune avait ici assert(videoIds.size <= MAX_GET_QUEUE_SIZE), qui n'existe
+        // pas en code commun. Les assert sont coupés sur Android, donc rien ne change à l'exécution.
         innerTube.getQueue(WEB_REMIX, videoIds, playlistId).body<GetQueueResponse>().queueDatas
             .mapNotNull {
                 it.content.playlistPanelVideoRenderer?.let { renderer ->
@@ -1057,7 +1058,8 @@ object YouTube {
             val text = group.transcriptCueGroupRenderer.cues[0].transcriptCueRenderer.cue.simpleText
                 .trim('♪')
                 .trim(' ')
-            "[%02d:%02d.%03d]$text".format(time / 60000, (time / 1000) % 60, time % 1000)
+            // CrossTune : « [mm:ss.xxx] » sans String.format, qui n'existe que sur la JVM.
+            "[${(time / 60000).pad(2)}:${((time / 1000) % 60).pad(2)}.${(time % 1000).pad(3)}]$text"
         }!!
     }
 
@@ -1106,3 +1108,6 @@ object YouTube {
 
     private val VISITOR_DATA_REGEX = Regex("^Cg[t|s]")
 }
+
+// CrossTune : un nombre écrit sur [length] chiffres, avec des zéros devant (« 7 » → « 07 »).
+private fun Number.pad(length: Int): String = toString().padStart(length, '0')

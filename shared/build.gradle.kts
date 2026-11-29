@@ -40,6 +40,8 @@ kotlin {
             // pas vers Swift : seule l'API publique de shared apparaît dans le framework.
             implementation(libs.innertubex)
             implementation(project(":lrclib"))
+            // innertube (InterTune, porté en KMP à l'étape 5) : la recherche et ses parseurs.
+            implementation(project(":innertube"))
             implementation(libs.ktor.client.core)
         }
         jvmMain.dependencies {

@@ -50,7 +50,7 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 5.**
+**Étape courante : 6.**
 
 | # | Étape | Commit | Comment vérifier |
 |---|---|---|---|
@@ -73,7 +73,8 @@ SABR, reconnaissance de musique (`fingerprint`).
 ## Organisation du dépôt
 
 - `lrclib/` : module KMP (cibles `jvm`, `iosArm64`, `iosSimulatorArm64`), le modèle pour les suivants.
-- `innertube/`, `kugou/`, `lastfm/`, `fingerprint/` : modules Kotlin/JVM à porter en KMP.
+- `innertube/` : module KMP depuis l'étape 5 (voir « Fichiers d'innertube propres à la JVM »).
+- `kugou/`, `lastfm/`, `fingerprint/` : modules Kotlin/JVM à porter en KMP.
 - `ios/` : l'app SwiftUI. `project.yml` (XcodeGen), `CrossTune/` (code Swift et `Assets.xcassets`),
   `scripts/compile-kotlin.sh` (phase de build) et `scripts/make-icon.swift` (icône provisoire).
 - `shared/` : module KMP « façade » appelé par l'app SwiftUI ; dépend d'`innertubex` et de `lrclib` ;
@@ -114,6 +115,33 @@ lrclib/
   résultats sont dans `<module>/build/test-results/`.
 - **Garder l'API publique** et le nom de paquet d'InterTune ; les ajouts pour les tests restent
   `internal`.
+
+## Fichiers d'innertube propres à la JVM
+
+Pour reporter un correctif d'InterTune (`innertube/src/main/java/…`), le chemin devient
+`innertube/src/commonMain/kotlin/…`, sauf pour ce qui suit. Chaque modification de CrossTune dans un
+fichier repris est signalée par un commentaire « CrossTune : ».
+
+- **Déplacés tels quels en `jvmMain`** : `NewPipe.kt` (NewPipe et OkHttp).
+- **Coupés en deux** :
+  - `IpFamily.kt` : l'`enum IpFamily` et `AddressPolicy` sont dans `commonMain/…/AddressPolicy.kt` ;
+    `IpFamily.of`, `AddressPolicy.order` (devenues des extensions), `FamilyDns` et `keepToFamily`
+    restent dans `jvmMain/…/IpFamily.kt`.
+  - `InnerTube.kt` : le moteur OkHttp et ses réglages (pool partagé, `pingInterval`, proxy,
+    `keepToFamily`) et `forgetIdleConnections` sont dans `jvmMain/…/InnerTube.jvm.kt`
+    (`platformHttpClient`) ; Darwin dans `iosMain/…/InnerTube.ios.kt`. `Locale.getDefault()` →
+    `systemLocale()`, `java.net.Proxy` → `ProxyConfig` de Ktor (le même type sur la JVM),
+    `ConcurrentHashMap` → `ConcurrentMap` de Ktor, `System.currentTimeMillis()` → `getTimeMillis()`.
+  - `utils/Utils.kt` : `sha1` est un `expect` ; `jvmMain/…/utils/Sha1.jvm.kt` (MessageDigest) et
+    `iosMain/…/utils/Sha1.ios.kt` (CommonCrypto). `toHex` sans `String.format`.
+- **Retouchés en `commonMain`** : `YouTube.kt` (`ProxyConfig`, `newPipeCacheDir: PlatformFile`,
+  `innerTube` en `internal`, `assert` retiré de `queue`, `String.format` de `transcript`),
+  `PlayerAnswers.kt` (`getTimeMillis()`, `@Synchronized` commun défini dans `Platform.kt`).
+- **Nouveaux** : `Platform.kt` (les `expect`), `SystemLocale.kt` (choix de `hl`/`gl` repris d'`App.kt`
+  d'InterTune), `InnerTube.testEngine` (MockEngine des tests).
+- **Tests** : les anciens tests JUnit sont dans `jvmTest` (avec leurs ressources) ; les nouveaux,
+  communs, dans `commonTest` (réponses enregistrées dans `commonTest/resources/search/`, recopiées
+  en Kotlin par la tâche Gradle `generateFixtures`, car iOS n'a pas d'accès commun aux fichiers).
 
 ## Pont Kotlin vers Swift
 
@@ -250,3 +278,16 @@ qui se croisent). Une seule image 1024 × 1024, opaque ; Xcode en tire toutes le
   maintenant vers Xcode.app. Avertissement connu de l'éditeur de liens : les objets QuickJS
   (quickjs-kt, via innertubex) sont compilés pour iOS 26.5 minimum alors que l'app vise iOS 17 ;
   sans effet sur un appareil en iOS 26, à surveiller pour un iPhone resté en iOS 17/18.
+- **Étape 5** (29 nov. 2026) : `innertube` en KMP (`jvm`, `iosArm64`, `iosSimulatorArm64`), fichiers
+  déplacés avec `git mv` (liste plus haut) ; moteur Darwin sur iOS, SHA-1 par CommonCrypto. 7 tests
+  communs sans réseau (réponses de YouTube Music « daft punk » et « daft p » enregistrées une fois,
+  sans `visitorData`), verts sur la JVM et le simulateur ; les 65 anciens tests JVM passent aussi.
+  `shared` expose `searchSongs(query)` (→ `SearchResultItem` : videoId, titre, artistes, album,
+  durée, pochette en 226 px) et `searchSuggestions(query)`. App : `SearchView` (`.searchable`,
+  suggestions, pochettes `AsyncImage`, états chargement/vide/erreur) et `SearchModel` (`@Observable`) ;
+  « À propos » avec `ping()`, la GPL-3.0 (`LICENSE` copié dans l'app), le dépôt et les crédits.
+  Argument de lancement Debug `-searchQuery "daft punk"`. Capture : `docs/captures/etape-5.png`.
+  Problème trouvé : YouTube répond 400 à `hl=en-CA` (langue du simulateur) ; la règle d'InterTune
+  (langue seule d'abord, liste des langues connues de YouTube) est reprise dans `SystemLocale.kt`.
+  Les tests Gradle sur le simulateur n'ont pas accès au vrai réseau (erreur TLS -1200) : sans effet,
+  les tests n'en ont pas besoin, et l'app, elle, se connecte normalement.

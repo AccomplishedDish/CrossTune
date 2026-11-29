@@ -10,7 +10,7 @@ import SwiftUI
 struct CrossTuneApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            SearchView()
         }
     }
 }

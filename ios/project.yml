@@ -31,6 +31,9 @@ targets:
     platform: iOS
     sources:
       - path: CrossTune
+      # Le texte de la GPL-3.0, affiché dans « À propos » (LicenseView).
+      - path: ../LICENSE
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.accomplished.crosstune

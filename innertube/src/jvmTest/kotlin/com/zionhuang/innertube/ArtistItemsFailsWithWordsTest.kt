@@ -15,7 +15,7 @@ import java.io.File
  */
 class ArtistItemsFailsWithWordsTest {
 
-    private val body: String = File("src/main/java/com/zionhuang/innertube/YouTube.kt").readText()
+    private val body: String = File("src/commonMain/kotlin/com/zionhuang/innertube/YouTube.kt").readText() // CrossTune : chemin KMP
         .substringAfter("suspend fun artistItems(endpoint: BrowseEndpoint)")
         .substringBefore("suspend fun artistItemsContinuation(")
 

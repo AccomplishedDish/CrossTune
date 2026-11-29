@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// CrossTune, portage iOS d'InterTune. Copyright (C) 2026 accomplished.
+
+import Observation
+import Shared
+import SwiftUI
+
+/// La logique de l'écran de recherche, séparée de son affichage (`SearchView`).
+///
+/// `@Observable` (framework Observation, iOS 17) : SwiftUI observe tout seul les propriétés lues
+/// par une vue et la redessine quand l'une d'elles change. Pas besoin de `@Published` ni
+/// d'`ObservableObject` comme avant iOS 17.
+///
+/// `@MainActor` : tout ce qui touche à l'interface doit se passer sur le fil principal. Swift 6
+/// le vérifie à la compilation ; les appels Kotlin (`searchSongs`) tournent ailleurs et leur
+/// résultat revient ici, sur le fil principal, après le `await`.
+@MainActor
+@Observable
+final class SearchModel {
+    /// Ce que l'écran affiche. Un seul état à la fois, garanti par l'`enum`.
+    enum State {
+        /// Rien cherché encore.
+        case idle
+        case loading
+        case results([SearchResultItem])
+        /// La recherche a réussi mais n'a rien trouvé.
+        case empty
+        case failure(String)
+    }
+
+    /// Le texte de la barre de recherche (lié à `.searchable`).
+    var query = "" {
+        didSet { if query.isEmpty { suggestions = [] } }
+    }
+    private(set) var state: State = .idle
+    /// Les suggestions pour le texte en cours de saisie.
+    private(set) var suggestions: [String] = []
+    /// La dernière chanson touchée. Elle ne sert à rien pour l'instant : la lecture arrive à
+    /// l'étape 6, qui partira de ce videoId.
+    private(set) var selectedVideoId: String?
+
+    /// La recherche en cours, pour l'annuler si une autre commence avant qu'elle finisse.
+    private var searchTask: Task<Void, Never>?
+
+    /// Lance la recherche de `query` (touche « Rechercher » du clavier ou suggestion choisie).
+    func search() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        suggestions = []
+        searchTask?.cancel()
+        state = .loading
+        searchTask = Task {
+            do {
+                // Fonction Kotlin `suspend fun searchSongs(query)` : SKIE en fait un `async throws`.
+                let items = try await searchSongs(query: text)
+                state = items.isEmpty ? .empty : .results(items)
+            } catch is CancellationError {
+                // Une recherche plus récente a pris la place de celle-ci : on ne touche à rien.
+            } catch {
+                state = .failure(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Charge les suggestions pour `text`, après une courte pause.
+    ///
+    /// Appelée par `.task(id: query)` de la vue : SwiftUI annule la tâche précédente à chaque
+    /// lettre tapée. La pause de 250 ms évite donc d'envoyer une requête par lettre : seule la
+    /// dernière, après un temps d'arrêt, arrive jusqu'à YouTube.
+    func loadSuggestions(for text: String) async {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            suggestions = []
+            return
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+            let found = try await searchSuggestions(query: text)
+            // Le texte a pu changer pendant l'attente : on n'affiche que des suggestions à jour.
+            if query.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+                suggestions = found
+            }
+        } catch {
+            // Annulée ou en échec : les suggestions ne sont qu'une aide, on n'affiche pas d'erreur.
+        }
+    }
+
+    /// Une chanson touchée dans la liste. On garde seulement son videoId (lecture : étape 6).
+    func select(_ item: SearchResultItem) {
+        selectedVideoId = item.videoId
+    }
+}

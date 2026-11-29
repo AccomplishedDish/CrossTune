@@ -3,7 +3,7 @@ package com.zionhuang.innertube.utils
 import com.zionhuang.innertube.YouTube
 import com.zionhuang.innertube.pages.LibraryPage
 import com.zionhuang.innertube.pages.PlaylistPage
-import java.security.MessageDigest
+import kotlin.jvm.JvmName
 
 @JvmName("completedLibrary")
 suspend fun Result<PlaylistPage>.completed(): Result<PlaylistPage> = runCatching {
@@ -42,9 +42,12 @@ suspend fun Result<LibraryPage>.completed(): Result<LibraryPage> = runCatching {
     )
 }
 
-fun ByteArray.toHex(): String = joinToString(separator = "") { eachByte -> "%02x".format(eachByte) }
+// CrossTune : sans String.format, qui n'existe que sur la JVM.
+fun ByteArray.toHex(): String = joinToString(separator = "") { eachByte -> (eachByte.toInt() and 0xFF).toString(16).padStart(2, '0') }
 
-fun sha1(str: String): String = MessageDigest.getInstance("SHA-1").digest(str.toByteArray()).toHex()
+// CrossTune : SHA-1 n'est pas dans la bibliothèque commune de Kotlin ; chaque plateforme le fournit
+// (jvmMain/…/utils/Sha1.jvm.kt avec MessageDigest, iosMain/…/utils/Sha1.ios.kt avec CommonCrypto).
+expect fun sha1(str: String): String
 
 /**
  * A cookie's parts by name, or none at all when a part has no "=" (an attribute such as "Secure"

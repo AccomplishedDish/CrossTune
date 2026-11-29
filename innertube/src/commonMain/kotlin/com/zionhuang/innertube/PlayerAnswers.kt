@@ -7,6 +7,7 @@
 package com.zionhuang.innertube
 
 import com.zionhuang.innertube.models.YouTubeClient
+import io.ktor.util.date.getTimeMillis
 
 /**
  * The text of the last few player answers that can be streamed over SABR: what a song is started
@@ -29,7 +30,7 @@ import com.zionhuang.innertube.models.YouTubeClient
  */
 class PlayerAnswers(private val capacity: Int = 24) {
     /** [at]: when it came, wall clock, as the end of the addresses in it is counted. */
-    class Answer(val videoId: String, val client: YouTubeClient, val text: String, val at: Long = System.currentTimeMillis())
+    class Answer(val videoId: String, val client: YouTubeClient, val text: String, val at: Long = getTimeMillis())
 
     /** Oldest first, in the order they were kept. */
     private val answers = ArrayList<Answer>()
