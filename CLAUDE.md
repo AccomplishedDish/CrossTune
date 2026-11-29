@@ -50,7 +50,7 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 6.**
+**Étape courante : 7.**
 
 | # | Étape | Commit | Comment vérifier |
 |---|---|---|---|
@@ -83,7 +83,7 @@ SABR, reconnaissance de musique (`fingerprint`).
   `includeBuild("innertubex")` (`settings.gradle.kts`) : **ne jamais modifier ses fichiers**. Ses
   tâches se lancent avec le préfixe `:innertubex:` (par exemple `./gradlew :innertubex:iosSimulatorArm64Test`).
 - `resources/web/` : `po_token.html` et le solveur JavaScript (`solver/`, avec sa `LICENSE`), pour l'étape 10.
-- `docs/` : analyse, règles de fork, licences tierces, notes sur YouTube ; `docs/captures/` : une
+- `docs/` : analyse, règles de fork, licences tierces, notes sur YouTube (dont `reference-youtube/lecture-ios.md`, la lecture avec AVPlayer) ; `docs/captures/` : une
   capture d'écran par étape.
 
 ## Comment est fait un module KMP
@@ -203,6 +203,15 @@ xcrun simctl launch booted dev.accomplished.crosstune
 
 Dans Xcode : choisir un simulateur iPhone en haut, puis ⌘R.
 
+**Scénario de vérification (Debug seulement)**, par arguments de lancement : `-searchQuery "…"`
+lance la recherche, `-autoplayFirst YES` lit le premier résultat, `-openNowPlaying YES` ouvre le
+lecteur plein écran, `-seekToEndAfter 35` saute à 10 s de la fin une fois la position à 35 s. Le
+journal du lecteur (positions toutes les 5 s, « Fin de lecture ») se suit avec :
+
+```
+xcrun simctl spawn booted log stream --level info --predicate 'subsystem == "dev.accomplished.crosstune"'
+```
+
 **Comment le Kotlin arrive dans l'app.** Avant de compiler le Swift, Xcode lance la phase
 « Compiler le code Kotlin » (`ios/scripts/compile-kotlin.sh`), qui appelle
 `./gradlew :shared:embedAndSignAppleFrameworkForXcode`. Gradle lit les variables d'Xcode
@@ -291,3 +300,21 @@ qui se croisent). Une seule image 1024 × 1024, opaque ; Xcode en tire toutes le
   (langue seule d'abord, liste des langues connues de YouTube) est reprise dans `SystemLocale.kt`.
   Les tests Gradle sur le simulateur n'ont pas accès au vrai réseau (erreur TLS -1200) : sans effet,
   les tests n'en ont pas besoin, et l'app, elle, se connecte normalement.
+- **Étape 6** (29 nov. 2026) : correctif d'abord, toucher une suggestion lance la recherche. `shared`
+  expose `streamUrl(videoId)` → `AudioStream` (url, en-têtes, itag, taille, durée, expiration,
+  client) et `forgetStreamUrl` (`Stream.kt`). Clients dans l'ordre d'InterTune : VISIONOS,
+  VISIONOS_1_04, VISIONOS_SAFARI, IOS ; visitorData obtenu par ANDROID_VR s'il manque, et renouvelé
+  une fois si tout échoue ; audio MP4 seul (itag 140, sinon le meilleur MP4, jamais WebM). Chaque
+  adresse est vérifiée en demandant son **dernier octet** (un HEAD ne voit pas la coupure à 1 Mo) ;
+  cache jusqu'à 10 min avant l'expiration. 10 tests communs (réponse VISIONOS enregistrée et
+  nettoyée), verts sur la JVM et le simulateur ; sonde réseau `StreamProbe` (`STREAM_PROBE=1`).
+  Flux vérifiés avec curl : 4 titres (`gAjR4_CbPpQ`, `Jb6gcoR266U`, `4IJI6soiQhI`, `SXoQHp2cQQc`),
+  tous par VISIONOS en itag 140, téléchargés **en entier** (3,4 à 7,0 Mo, taille = `contentLength`).
+  Sans `Range`, YouTube bride à ~32 Ko/s ; sans `Range` et avec un autre User-Agent, 2 titres
+  coupés vers 760 Ko. App : `PlayerController` (`@Observable`, `AVPlayer`, `AVAudioSession`
+  `.playback`), mini-lecteur et lecteur plein écran (`PlayerViews.swift`). En-têtes passés par
+  `AVURLAssetHTTPHeaderFieldsKey`, suffisant (pas de `AVAssetResourceLoaderDelegate`). Problème
+  trouvé : AVFoundation **double la durée** des MP4 fragmentés de YouTube (silence après la fin) ;
+  corrigé par `forwardPlaybackEndTime` = durée de YouTube. Simulateur : 35 s de lecture en temps
+  réel, saut à 216 s, « Fin de lecture à 226,4 s ». Détails : `docs/reference-youtube/lecture-ios.md`.
+  Capture : `docs/captures/etape-6.png`.

@@ -65,3 +65,49 @@ skie {
         disableUpload.set(true)
     }
 }
+
+// Les réponses enregistrées des tests (src/commonTest/resources), recopiées en code Kotlin pour être
+// lisibles sur la JVM comme sur le simulateur iOS : même tâche que dans innertube/build.gradle.kts,
+// voir l'explication là-bas. fixture("player/x.json") renvoie le texte du fichier.
+val generateFixtures by tasks.registering {
+    val input = layout.projectDirectory.dir("src/commonTest/resources")
+    val output = layout.buildDirectory.dir("generated/fixtures/kotlin")
+    inputs.dir(input)
+    outputs.dir(output)
+    doLast {
+        val root = input.asFile
+        val files = root.walkTopDown().filter { it.isFile && it.extension == "json" }.sortedBy { it.path }.toList()
+        fun literal(text: String) = buildString {
+            append('"')
+            for (c in text) when {
+                c == '\\' -> append("\\\\")
+                c == '"' -> append("\\\"")
+                c == '$' -> append("\\$")
+                c.code in 0x20..0x7E -> append(c)
+                else -> append("\\u").append(c.code.toString(16).padStart(4, '0'))
+            }
+            append('"')
+        }
+        val code = buildString {
+            appendLine("// Généré par la tâche generateFixtures (shared/build.gradle.kts). Ne pas modifier.")
+            appendLine("package dev.accomplished.crosstune.shared")
+            appendLine()
+            appendLine("internal fun fixture(path: String): String = when (path) {")
+            for (file in files) {
+                val name = file.relativeTo(root).invariantSeparatorsPath
+                val chunks = file.readText().chunked(10_000).joinToString(",\n        ") { literal(it) }
+                appendLine("    \"$name\" -> listOf(\n        $chunks,\n    ).joinToString(\"\")")
+            }
+            appendLine("    else -> error(\"Réponse enregistrée inconnue : \$path\")")
+            appendLine("}")
+        }
+        val dir = output.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+        dir.resolve("Fixtures.kt").writeText(code)
+    }
+}
+
+kotlin.sourceSets.commonTest {
+    kotlin.srcDir(generateFixtures)
+}

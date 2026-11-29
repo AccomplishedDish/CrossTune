@@ -35,6 +35,9 @@ data class SearchResultItem(
 ) {
     /** Les artistes séparés par des virgules : « Daft Punk, Pharrell Williams ». */
     val artistsText: String get() = artists.joinToString(", ")
+
+    /** La pochette en [size] pixels, par exemple pour le lecteur plein écran. */
+    fun thumbnailUrl(size: Int): String = resizeThumbnail(thumbnailUrl, size)
 }
 
 /** La taille des pochettes demandée à YouTube, en pixels (60 par défaut, trop flou à l'écran). */

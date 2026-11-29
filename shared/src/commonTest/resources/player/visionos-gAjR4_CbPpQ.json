@@ -1,0 +1,303 @@
+{
+ "responseContext": {},
+ "playabilityStatus": {
+  "status": "OK",
+  "playableInEmbed": true
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "adaptiveFormats": [
+   {
+    "itag": 135,
+    "mimeType": "video/mp4; codecs=\"avc1.4D401E\"",
+    "bitrate": 408428,
+    "width": 640,
+    "height": 480,
+    "lastModified": "1784982461490828",
+    "contentLength": "9206643",
+    "quality": "large",
+    "fps": 25,
+    "qualityLabel": "480p",
+    "averageBitrate": 330579,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=135&source=youtube&mime=video%2Fmp4&clen=9206643"
+   },
+   {
+    "itag": 244,
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 466152,
+    "width": 640,
+    "height": 480,
+    "lastModified": "1784983737645289",
+    "contentLength": "9082878",
+    "quality": "large",
+    "fps": 25,
+    "qualityLabel": "480p",
+    "averageBitrate": 326135,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=244&source=youtube&mime=video%2Fwebm&clen=9082878"
+   },
+   {
+    "itag": 397,
+    "mimeType": "video/mp4; codecs=\"av01.0.04M.08\"",
+    "bitrate": 161958,
+    "width": 640,
+    "height": 480,
+    "lastModified": "1784983064779883",
+    "contentLength": "2704087",
+    "quality": "large",
+    "fps": 25,
+    "qualityLabel": "480p",
+    "averageBitrate": 97094,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=397&source=youtube&mime=video%2Fmp4&clen=2704087"
+   },
+   {
+    "itag": 134,
+    "mimeType": "video/mp4; codecs=\"avc1.4D4015\"",
+    "bitrate": 265533,
+    "width": 480,
+    "height": 360,
+    "lastModified": "1784982461720576",
+    "contentLength": "4682653",
+    "quality": "medium",
+    "fps": 25,
+    "qualityLabel": "360p",
+    "averageBitrate": 168138,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=134&source=youtube&mime=video%2Fmp4&clen=4682653"
+   },
+   {
+    "itag": 243,
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 188147,
+    "width": 480,
+    "height": 360,
+    "lastModified": "1784983734651698",
+    "contentLength": "3664374",
+    "quality": "medium",
+    "fps": 25,
+    "qualityLabel": "360p",
+    "averageBitrate": 131575,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=243&source=youtube&mime=video%2Fwebm&clen=3664374"
+   },
+   {
+    "itag": 396,
+    "mimeType": "video/mp4; codecs=\"av01.0.01M.08\"",
+    "bitrate": 101579,
+    "width": 480,
+    "height": 360,
+    "lastModified": "1784982545709844",
+    "contentLength": "1694844",
+    "quality": "medium",
+    "fps": 25,
+    "qualityLabel": "360p",
+    "averageBitrate": 60856,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=396&source=youtube&mime=video%2Fmp4&clen=1694844"
+   },
+   {
+    "itag": 133,
+    "mimeType": "video/mp4; codecs=\"avc1.4D400D\"",
+    "bitrate": 143011,
+    "width": 320,
+    "height": 240,
+    "lastModified": "1784982463353764",
+    "contentLength": "1933631",
+    "quality": "small",
+    "fps": 25,
+    "qualityLabel": "240p",
+    "averageBitrate": 69430,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=133&source=youtube&mime=video%2Fmp4&clen=1933631"
+   },
+   {
+    "itag": 242,
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 93339,
+    "width": 320,
+    "height": 240,
+    "lastModified": "1784983745734427",
+    "contentLength": "1834923",
+    "quality": "small",
+    "fps": 25,
+    "qualityLabel": "240p",
+    "averageBitrate": 65885,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=242&source=youtube&mime=video%2Fwebm&clen=1834923"
+   },
+   {
+    "itag": 395,
+    "mimeType": "video/mp4; codecs=\"av01.0.00M.08\"",
+    "bitrate": 62613,
+    "width": 320,
+    "height": 240,
+    "lastModified": "1784982671236565",
+    "contentLength": "1065434",
+    "quality": "small",
+    "fps": 25,
+    "qualityLabel": "240p",
+    "averageBitrate": 38256,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=395&source=youtube&mime=video%2Fmp4&clen=1065434"
+   },
+   {
+    "itag": 160,
+    "mimeType": "video/mp4; codecs=\"avc1.4D400B\"",
+    "bitrate": 74211,
+    "width": 192,
+    "height": 144,
+    "lastModified": "1784982467066116",
+    "contentLength": "1042688",
+    "quality": "tiny",
+    "fps": 25,
+    "qualityLabel": "144p",
+    "averageBitrate": 37439,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=160&source=youtube&mime=video%2Fmp4&clen=1042688"
+   },
+   {
+    "itag": 278,
+    "mimeType": "video/webm; codecs=\"vp9\"",
+    "bitrate": 62660,
+    "width": 192,
+    "height": 144,
+    "lastModified": "1784983764568428",
+    "contentLength": "1350339",
+    "quality": "tiny",
+    "fps": 25,
+    "qualityLabel": "144p",
+    "averageBitrate": 48486,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=278&source=youtube&mime=video%2Fwebm&clen=1350339"
+   },
+   {
+    "itag": 394,
+    "mimeType": "video/mp4; codecs=\"av01.0.00M.08\"",
+    "bitrate": 88988,
+    "width": 192,
+    "height": 144,
+    "lastModified": "1784982487949229",
+    "contentLength": "1429506",
+    "quality": "tiny",
+    "fps": 25,
+    "qualityLabel": "144p",
+    "averageBitrate": 51328,
+    "approxDurationMs": "222800",
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=394&source=youtube&mime=video%2Fmp4&clen=1429506"
+   },
+   {
+    "itag": 139,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 50006,
+    "lastModified": "1784982371279926",
+    "contentLength": "1360520",
+    "quality": "tiny",
+    "averageBitrate": 48827,
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "222911",
+    "audioSampleRate": "22050",
+    "audioChannels": 2,
+    "loudnessDb": -13.57,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=139&source=youtube&mime=audio%2Fmp4&clen=1360520"
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130655,
+    "lastModified": "1784982358844305",
+    "contentLength": "3607779",
+    "quality": "tiny",
+    "averageBitrate": 129505,
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "222865",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -13.57,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=140&source=youtube&mime=audio%2Fmp4&clen=3607779"
+   },
+   {
+    "itag": 249,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 67307,
+    "lastModified": "1784982367926264",
+    "contentLength": "1562087",
+    "quality": "tiny",
+    "averageBitrate": 56084,
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "222821",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -13.58,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=249&source=youtube&mime=audio%2Fwebm&clen=1562087"
+   },
+   {
+    "itag": 250,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 89029,
+    "lastModified": "1784982375454972",
+    "contentLength": "2060386",
+    "quality": "tiny",
+    "averageBitrate": 73974,
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "222821",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -13.58,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=250&source=youtube&mime=audio%2Fwebm&clen=2060386"
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 177032,
+    "lastModified": "1784982366248426",
+    "contentLength": "4039652",
+    "quality": "tiny",
+    "averageBitrate": 145036,
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "222821",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -13.58,
+    "url": "https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=251&source=youtube&mime=audio%2Fwebm&clen=4039652"
+   }
+  ]
+ },
+ "videoDetails": {
+  "videoId": "gAjR4_CbPpQ",
+  "title": "Daft Punk - Harder, Better, Faster, Stronger (Official Video)",
+  "author": "Daft Punk",
+  "channelId": "UC_kRDKYrUlrbtrSiyu5Tflg",
+  "lengthSeconds": "223",
+  "viewCount": "164558315",
+  "thumbnail": {
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/gAjR4_CbPpQ/mqdefault.jpg",
+     "width": 320,
+     "height": 180
+    },
+    {
+     "url": "https://i.ytimg.com/vi/gAjR4_CbPpQ/hq720.jpg",
+     "width": 1280,
+     "height": 720
+    }
+   ]
+  }
+ },
+ "playerConfig": {
+  "audioConfig": {
+   "perceptualLoudnessDb": -27.57,
+   "enablePerFormatLoudness": true,
+   "trackAbsoluteLoudnessLkfs": -27.57,
+   "loudnessTargetLkfs": -14,
+   "loudnessNormalizationConfig": {
+    "applyStatefulNormalization": false,
+    "preserveStatefulLoudnessTarget": true,
+    "maxStatefulTimeThresholdSec": 300,
+    "minimumLoudnessTargetLkfs": -31
+   }
+  }
+ }
+}

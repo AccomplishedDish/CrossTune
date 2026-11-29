@@ -8,9 +8,14 @@ import SwiftUI
 /// En SwiftUI, une app est une `Scene` (ici une fenêtre, `WindowGroup`) qui contient des vues.
 @main
 struct CrossTuneApp: App {
+    /// Le lecteur, unique pour toute l'app. `@State` le garde en vie aussi longtemps que l'app.
+    @State private var player = PlayerController()
+
     var body: some Scene {
         WindowGroup {
             SearchView()
+                // Rend le lecteur accessible à toutes les vues : `@Environment(PlayerController.self)`.
+                .environment(player)
         }
     }
 }

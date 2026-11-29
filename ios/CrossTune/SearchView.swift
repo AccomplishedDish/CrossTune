@@ -10,6 +10,9 @@ struct SearchView: View {
     /// recommandée depuis iOS 17 ; avant, on utilisait `@StateObject`).
     @State private var model = SearchModel()
     @State private var showsAbout = false
+    @State private var showsNowPlaying = false
+    /// Le lecteur partagé, fourni par `CrossTuneApp` (`.environment(player)`).
+    @Environment(PlayerController.self) private var player
 
     var body: some View {
         // NavigationStack fournit la barre de titre, où `.searchable` place la barre de recherche.
@@ -22,6 +25,11 @@ struct SearchView: View {
                     }
                 }
                 .sheet(isPresented: $showsAbout) { AboutView() }
+                // Le mini-lecteur se pose sous la liste, qui se raccourcit d'autant (rien n'est caché).
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    MiniPlayerView(showsNowPlaying: $showsNowPlaying)
+                }
+                .sheet(isPresented: $showsNowPlaying) { NowPlayingView() }
         }
         // La barre de recherche, toujours visible, liée à `model.query`.
         .searchable(
@@ -50,7 +58,7 @@ struct SearchView: View {
         .onSubmit(of: .search) { model.search() }
         // Relancée (et la précédente annulée) à chaque changement du texte.
         .task(id: model.query) { await model.loadSuggestions(for: model.query) }
-        .task { startDebugSearchIfAsked() }
+        .task { await runDebugScenarioIfAsked() }
     }
 
     /// Le contenu selon l'état du modèle.
@@ -80,7 +88,8 @@ struct SearchView: View {
             }
         case .results(let items):
             List(items, id: \.videoId) { item in
-                Button { model.select(item) } label: {
+                // Toucher une chanson la lance.
+                Button { player.play(item) } label: {
                     SearchResultRow(item: item)
                 }
                 // Sans ce style, tout le texte du bouton serait coloré comme un lien.
@@ -99,15 +108,35 @@ struct SearchView: View {
         )
     }
 
-    /// En Debug seulement : `-searchQuery "daft punk"` au lancement pré-remplit et lance la
-    /// recherche, pour les captures automatiques. UserDefaults lit tout seul les arguments de
-    /// lancement de la forme `-clé valeur`.
-    private func startDebugSearchIfAsked() {
+    /// En Debug seulement, pour les vérifications et captures automatiques. UserDefaults lit tout
+    /// seul les arguments de lancement de la forme `-clé valeur` :
+    /// - `-searchQuery "daft punk"` pré-remplit et lance la recherche ;
+    /// - `-autoplayFirst YES` lance ensuite le premier résultat ;
+    /// - `-openNowPlaying YES` ouvre le lecteur plein écran ;
+    /// - `-seekToEndAfter 35` : une fois la position à 35 s, se déplace à 10 s de la fin.
+    private func runDebugScenarioIfAsked() async {
         #if DEBUG
-        if let query = UserDefaults.standard.string(forKey: "searchQuery"), model.query.isEmpty {
-            model.query = query
-            model.search()
+        let defaults = UserDefaults.standard
+        guard let query = defaults.string(forKey: "searchQuery"), model.query.isEmpty else { return }
+        model.query = query
+        model.search()
+        guard defaults.bool(forKey: "autoplayFirst") else { return }
+        // Attend les résultats (20 s au plus), en regardant toutes les 200 ms.
+        for _ in 0..<100 {
+            if case .results(let items) = model.state, let first = items.first {
+                player.play(first)
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(200))
         }
+        if defaults.bool(forKey: "openNowPlaying") { showsNowPlaying = true }
+        let seekAfter = defaults.double(forKey: "seekToEndAfter")
+        guard seekAfter > 0 else { return }
+        while player.position < seekAfter || player.duration <= 0 {
+            if case .failed = player.status { return }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        player.seek(to: player.duration - 10)
         #endif
     }
 }
@@ -152,4 +181,5 @@ struct SearchResultRow: View {
 
 #Preview {
     SearchView()
+        .environment(PlayerController())
 }

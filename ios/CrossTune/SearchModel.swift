@@ -35,9 +35,6 @@ final class SearchModel {
     private(set) var state: State = .idle
     /// Les suggestions pour le texte en cours de saisie.
     private(set) var suggestions: [String] = []
-    /// La dernière chanson touchée. Elle ne sert à rien pour l'instant : la lecture arrive à
-    /// l'étape 6, qui partira de ce videoId.
-    private(set) var selectedVideoId: String?
 
     /// Le dernier texte recherché. Les suggestions ne sont pas rechargées pour lui : sinon, toucher
     /// une suggestion (qui change `query`) les ferait réapparaître par-dessus les résultats.
@@ -94,10 +91,5 @@ final class SearchModel {
         } catch {
             // Annulée ou en échec : les suggestions ne sont qu'une aide, on n'affiche pas d'erreur.
         }
-    }
-
-    /// Une chanson touchée dans la liste. On garde seulement son videoId (lecture : étape 6).
-    func select(_ item: SearchResultItem) {
-        selectedVideoId = item.videoId
     }
 }
