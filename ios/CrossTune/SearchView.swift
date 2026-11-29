@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // CrossTune, portage iOS d'InterTune. Copyright (C) 2026 accomplished.
 
+import AVFoundation
 import Shared
 import SwiftUI
 
@@ -116,7 +117,13 @@ struct SearchView: View {
     /// - `-seekToEndAfter 35` : une fois la position à 35 s, se déplace à 10 s de la fin ;
     /// - `-seekScript "0:100 8:30 0.3:60"` : une suite de déplacements « attente:cible », en
     ///   secondes, comptées depuis le lancement de la chanson (l'attente) ; une cible négative se
-    ///   compte depuis la fin (-10 = 10 s avant la fin).
+    ///   compte depuis la fin (-10 = 10 s avant la fin) ;
+    /// - `-simulateInterruption "10:6"` : 10 s après le lancement, envoie une fausse interruption
+    ///   (comme un appel), terminée 6 s plus tard avec « reprise proposée » ;
+    /// - `-simulateRouteLoss 10` : 10 s après le lancement, fait comme si les écouteurs étaient débranchés ;
+    /// - `-pauseFor "10:30"` : 10 s après le lancement, pause de 30 s puis reprise.
+    /// Les trois derniers ne sont que des notifications imitées : ils vérifient la réaction de
+    /// l'app, pas celle d'iOS (voir CLAUDE.md, tests sur l'iPhone).
     private func runDebugScenarioIfAsked() async {
         #if DEBUG
         let defaults = UserDefaults.standard
@@ -133,6 +140,7 @@ struct SearchView: View {
             try? await Task.sleep(for: .milliseconds(200))
         }
         if defaults.bool(forKey: "openNowPlaying") { showsNowPlaying = true }
+        await simulateSystemEventsIfAsked(defaults)
         if let script = defaults.string(forKey: "seekScript") {
             for step in script.split(separator: " ") {
                 let parts = step.split(separator: ":").compactMap { Double($0) }
@@ -152,6 +160,45 @@ struct SearchView: View {
         #endif
     }
 }
+
+#if DEBUG
+extension SearchView {
+    /// Voir `runDebugScenarioIfAsked`.
+    fileprivate func simulateSystemEventsIfAsked(_ defaults: UserDefaults) async {
+        let session = AVAudioSession.sharedInstance()
+        let center = NotificationCenter.default
+        func pair(_ key: String) -> (Double, Double)? {
+            let parts = defaults.string(forKey: key)?.split(separator: ":").compactMap { Double($0) }
+            guard let parts, parts.count == 2 else { return nil }
+            return (parts[0], parts[1])
+        }
+        if let (after, length) = pair("simulateInterruption") {
+            try? await Task.sleep(for: .seconds(after))
+            center.post(name: AVAudioSession.interruptionNotification, object: session, userInfo: [
+                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue,
+            ])
+            try? await Task.sleep(for: .seconds(length))
+            center.post(name: AVAudioSession.interruptionNotification, object: session, userInfo: [
+                AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
+                AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue,
+            ])
+        }
+        let routeLoss = defaults.double(forKey: "simulateRouteLoss")
+        if routeLoss > 0 {
+            try? await Task.sleep(for: .seconds(routeLoss))
+            center.post(name: AVAudioSession.routeChangeNotification, object: session, userInfo: [
+                AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+            ])
+        }
+        if let (after, length) = pair("pauseFor") {
+            try? await Task.sleep(for: .seconds(after))
+            player.pause()
+            try? await Task.sleep(for: .seconds(length))
+            player.resume()
+        }
+    }
+}
+#endif
 
 /// Une ligne de résultat : pochette, titre, artistes et durée.
 struct SearchResultRow: View {

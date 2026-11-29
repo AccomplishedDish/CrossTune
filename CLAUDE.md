@@ -50,7 +50,7 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 7.**
+**Étape courante : 8.**
 
 | # | Étape | Commit | Comment vérifier |
 |---|---|---|---|
@@ -245,6 +245,34 @@ d'écrire hors d'`ios/`. `assembleSharedXCFramework` reste utile pour la CI (ét
 **Icône** : provisoire, dessinée par `swift ios/scripts/make-icon.swift <sortie.png>` (deux ondes
 qui se croisent). Une seule image 1024 × 1024, opaque ; Xcode en tire toutes les tailles.
 
+**Lecture en arrière-plan et système (étape 7).** `UIBackgroundModes` = `audio` est écrit par
+XcodeGen dans `ios/CrossTune/Info.plist` (section `info:` de `project.yml` ; ne pas modifier ce
+fichier à la main). `SystemMediaControls.swift` gère l'écran verrouillé (`MPNowPlayingInfoCenter`),
+les commandes du système (`MPRemoteCommandCenter` : lecture, pause, basculer, déplacement ;
+suivant/précédent désactivés jusqu'à l'étape 8), les interruptions et les sorties audio. Arguments
+Debug pour imiter ces événements (l'app réagit, iOS n'est pas en jeu) : `-simulateInterruption
+"10:6"`, `-simulateRouteLoss 10`, `-pauseFor "10:30"`, `-expireStreamAfter 20`. Attention : le
+simulateur ne suspend pas les apps en arrière-plan, même sans `UIBackgroundModes` ; seul l'iPhone
+prouve la lecture écran verrouillé.
+
+**Tests à faire sur l'iPhone (étape 7)**, journal ouvert dans Console.app (catégories `Player`
+et `System`) :
+
+1. Lancer une chanson, verrouiller l'iPhone : la musique continue ; l'écran verrouillé montre
+   titre, artiste, pochette, la bonne durée (pas le double) et la position qui avance.
+2. Depuis l'écran verrouillé : pause, lecture, puis faire glisser la barre : la musique repart à
+   la nouvelle position. Les boutons suivant/précédent sont grisés.
+3. Centre de contrôle et bouton des écouteurs (ou double toucher AirPods) : lecture/pause.
+4. Se faire appeler (ou lancer Siri, ou une alarme du minuteur) pendant la lecture : pause ;
+   raccrocher / refuser : la lecture reprend seule (« Interruption : fin (reprise proposée : true) »).
+   Après un appel accepté et long, iOS peut ne pas proposer la reprise : c'est normal.
+5. Débrancher les écouteurs filaires ou éteindre le casque Bluetooth : pause (pas de son sur le
+   haut-parleur). Les rebrancher ne relance pas.
+6. Mettre en pause, attendre longtemps (une nuit, l'adresse vaut ~6 h), relancer : la chanson
+   repart à la même position (« Adresse expirée pendant la pause »).
+7. Déplacer la barre dans l'app sur réseau mobile, loin de ce qui est chargé (voir le diagnostic
+   du déplacement) ; en cas d'échec, récupérer le journal.
+
 ## Installer sur mon iPhone
 
 À faire soi-même dans Xcode, avec un Apple ID gratuit (pas besoin du programme développeur payant) :
@@ -340,11 +368,25 @@ qui se croisent). Une seule image 1024 × 1024, opaque ; Xcode en tire toutes le
 - **Diagnostic du déplacement** (29 nov. 2026) : chaque déplacement est journalisé (état avant,
   durée de YouTube et d'AVFoundation, tampon, résultat, vérification 3 s après, journaux d'accès et
   d'erreurs) ; argument Debug `-seekScript`. Mesures : ~40 déplacements sur le simulateur arrivent
-  à la position exacte en 40-55 ms ; 48 requêtes `Range` curl (début, milieu, fin, deux User-Agent,
-  à 0 et 5 min) toutes 206 et complètes : ni la position visée (1), ni YouTube (2), ni l'expiration
+  à la position exacte en 40-55 ms ; 72 requêtes `Range` curl (début, milieu, fin, deux User-Agent,
+  à 0, 5 et 15 min) toutes 206 et complètes : ni la position visée (1), ni YouTube (2), ni l'expiration
   (3, ~6 h) ne sont en cause. Trois défauts reproduits et corrigés : déplacement pendant le
   chargement perdu (AVPlayer sans piste) ; après la fin, déplacement laissé en pause ; blocage
   à 0,1 s de la fin (1 fois sur ~17, AVPlayer attend les données de la durée doublée) traité comme
   la fin. Journaux du lecteur au niveau `notice` (gardés par l'iPhone) ; comment les récupérer :
   « Récupérer les journaux de l'iPhone ». Limite : le simulateur charge tout le fichier d'un coup,
   donc les `Range` au milieu d'AVPlayer restent à confirmer sur l'iPhone.
+- **Étape 7** (29 nov. 2026) : `UIBackgroundModes` audio (`info:` de XcodeGen, qui écrit
+  `ios/CrossTune/Info.plist` ; versions reprises de `MARKETING_VERSION`), session `.playback`
+  activée à chaque lecture. `SystemMediaControls` : écran verrouillé (titre, artiste, album,
+  pochette 720 px, durée de YouTube, position, vitesse ; mis à jour à chaque lecture, pause,
+  déplacement et chanson), commandes lecture/pause/basculer/déplacement, suivant/précédent
+  désactivés, interruptions (pause, reprise si `shouldResume` et qu'on jouait), sortie perdue
+  (pause), services audio redémarrés. `PlayerController` : `pause()`/`resume()`, `intendsToPlay`,
+  reprise après une longue pause par une nouvelle adresse à la même position. Vérifié sur le
+  simulateur : compilation sans avertissement Swift, la position avance après passage en arrière-
+  plan (Réglages ouvert), journal de l'écran verrouillé correct (« Derezzed », 262,2 s, vitesse 1,
+  pochette 720 × 720). Mais le simulateur continue aussi **sans** `UIBackgroundModes` (contrôle
+  fait) : l'arrière-plan réel, l'écran verrouillé et les interruptions restent à tester sur
+  l'iPhone (liste plus haut). Pas de capture d'écran verrouillé (pas de contrôle de l'ordinateur) ;
+  interruptions, sortie perdue et expiration simulées non lancées.

@@ -70,6 +70,18 @@ targets:
         # Le script lance Gradle, qui lit et écrit hors du dossier ios/ : le « bac à sable » des
         # scripts de Xcode l'en empêcherait.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # Les clés que les INFOPLIST_KEY_* ne savent pas écrire. XcodeGen en tire Info.plist (versionné,
+    # mais à ne pas modifier à la main) ; Xcode le complète avec les clés générées ci-dessus.
+    info:
+      path: CrossTune/Info.plist
+      properties:
+        # Lecture en arrière-plan (étape 7) : sans cette clé, iOS suspend l'app (et coupe le son)
+        # dès qu'elle quitte l'écran ou que l'iPhone se verrouille.
+        UIBackgroundModes: [audio]
+        # Sans ces deux lignes, XcodeGen écrirait « 1.0 » et « 1 » en dur, à la place des réglages
+        # MARKETING_VERSION et CURRENT_PROJECT_VERSION (plus haut).
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     preBuildScripts:
       - name: Compiler le code Kotlin
         script: '"$SRCROOT/scripts/compile-kotlin.sh"'

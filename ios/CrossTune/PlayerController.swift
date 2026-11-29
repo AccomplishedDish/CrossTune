@@ -32,7 +32,10 @@ final class PlayerController {
 
     /// La chanson en cours (affichée par le mini-lecteur), ou nil.
     private(set) var current: SearchResultItem?
-    private(set) var status: Status = .idle
+    private(set) var status: Status = .idle {
+        // L'écran verrouillé suit chaque passage en lecture, pause, fin…
+        didSet { if status != oldValue { updateNowPlaying() } }
+    }
     /// La position de lecture, en secondes.
     private(set) var position: Double = 0
     /// La durée de la chanson, en secondes (0 tant qu'elle est inconnue).
@@ -65,6 +68,15 @@ final class PlayerController {
     @ObservationIgnored private var isSeeking = false
     /// La chanson était finie quand on a déplacé la barre : relancer la lecture une fois arrivé.
     @ObservationIgnored private var resumeAfterSeek = false
+    /// Ce que veut l'utilisateur : jouer (vrai) ou non. Diffère de `status` quand iOS a coupé le son
+    /// de lui-même (appel entrant) : `SystemMediaControls` s'en sert pour savoir s'il faut reprendre.
+    @ObservationIgnored private(set) var intendsToPlay = false
+    /// Quand l'adresse audio cesse de marcher (environ 6 h après l'avoir obtenue).
+    @ObservationIgnored private var streamExpiresAt: Date?
+    /// Vrai pendant qu'on demande l'adresse au code Kotlin.
+    @ObservationIgnored private var isFetchingStream = false
+    /// L'écran verrouillé, le Centre de contrôle et les interruptions (SystemMediaControls.swift).
+    @ObservationIgnored private var system: SystemMediaControls?
 
     /// Le journal de l'app (visible dans Console.app ou avec `log stream`, voir CLAUDE.md).
     /// Niveau `.notice` (et `.error`) plutôt que `.info` : iOS garde ces messages un moment sur
@@ -75,27 +87,36 @@ final class PlayerController {
     init() {
         configureAudioSession()
         observePlayer()
+        system = SystemMediaControls(player: self)
     }
 
     // MARK: - Commandes
 
-    /// Lance la chanson `item` depuis le début.
-    func play(_ item: SearchResultItem) {
+    /// Lance la chanson `item`, depuis le début ou depuis `start` secondes.
+    func play(_ item: SearchResultItem, from start: Double = 0) {
         loadTask?.cancel()
         detachItem()
         current = item
-        position = 0
+        position = start
         duration = Double(item.durationSeconds)
         clientName = nil
+        streamExpiresAt = nil
+        intendsToPlay = true
+        // La position de départ attend que la piste soit prête, comme un déplacement pendant le
+        // chargement.
+        if start > 0 { pendingSeek = start }
         status = .loading
-        log.notice("Chargement de \(item.videoId, privacy: .public) « \(item.title, privacy: .public) »")
+        updateNowPlaying()
+        log.notice("Chargement de \(item.videoId, privacy: .public) « \(item.title, privacy: .public) » à \(start, format: .fixed(precision: 1)) s")
 
+        isFetchingStream = true
         loadTask = Task {
+            defer { isFetchingStream = false }
             do {
                 // Fonction Kotlin `suspend fun streamUrl(videoId)` (shared/…/Stream.kt).
                 let stream = try await streamUrl(videoId: item.videoId)
                 try Task.checkCancellation()
-                start(stream, for: item)
+                self.start(stream, for: item)
             } catch is CancellationError {
                 // Une autre chanson a été lancée entre-temps.
             } catch {
@@ -104,21 +125,45 @@ final class PlayerController {
         }
     }
 
-    /// Lecture ↔ pause. Après la fin, repart du début.
+    /// Lecture ↔ pause (bouton de l'app, bouton des écouteurs).
     func togglePlayPause() {
+        if isPlayingOrLoading { pause() } else { resume() }
+    }
+
+    /// Met en pause (bouton, écran verrouillé, appel entrant, écouteurs débranchés).
+    func pause() {
+        guard current != nil else { return }
+        intendsToPlay = false
+        player.pause()
+        if isPlayingOrLoading { status = .paused }
+    }
+
+    /// Reprend la lecture. Après la fin, repart du début ; après un échec, réessaie à la même position.
+    func resume() {
+        guard let current else { return }
         switch status {
-        case .playing, .loading:
-            player.pause()
-            status = .paused
         case .paused:
-            activateAudioSession()
-            player.play()
+            intendsToPlay = true
+            if player.currentItem == nil {
+                // Pause pendant la recherche de l'adresse : `start` lancera la lecture à l'arrivée.
+                if isFetchingStream { status = .loading } else { play(current, from: position) }
+            } else if let expires = streamExpiresAt, Date() >= expires.addingTimeInterval(-60) {
+                // Après une longue pause, l'adresse a expiré : AVPlayer échouerait dès qu'il lui
+                // faudrait un morceau qu'il n'a plus en mémoire. On en redemande une, et on repart
+                // de la même position.
+                log.notice("Adresse expirée pendant la pause : nouvelle adresse, reprise à \(self.position, format: .fixed(precision: 1)) s")
+                forgetStreamUrl(videoId: current.videoId)
+                play(current, from: position)
+            } else {
+                activateAudioSession()
+                player.play()
+            }
         case .ended:
             // `seek` relance la lecture quand la chanson était finie.
             seek(to: 0)
         case .failed:
-            if let current { play(current) }
-        case .idle:
+            play(current, from: position)
+        case .idle, .playing, .loading:
             break
         }
     }
@@ -132,6 +177,7 @@ final class PlayerController {
         // L'intention est gardée (`resumeAfterSeek`) jusqu'à la fin du dernier déplacement : si un
         // second suit aussitôt, il interrompt le premier mais doit relancer la lecture à sa place.
         if status == .ended {
+            intendsToPlay = true
             resumeAfterSeek = true
             status = .loading
         }
@@ -174,6 +220,7 @@ final class PlayerController {
                 // Seul le dernier déplacement compte : un ancien, interrompu, ne touche à rien.
                 if number == self.seekCount {
                     self.isSeeking = false
+                    self.updateNowPlaying()
                     if self.resumeAfterSeek, finished {
                         self.resumeAfterSeek = false
                         self.activateAudioSession()
@@ -247,6 +294,13 @@ final class PlayerController {
             return
         }
         clientName = stream.clientName
+        streamExpiresAt = Date(timeIntervalSince1970: Double(stream.expiresAtEpochMs) / 1000)
+        #if DEBUG
+        // `-expireStreamAfter 20` : fait comme si l'adresse expirait 20 s après l'avoir reçue, pour
+        // vérifier la reprise après une longue pause sans attendre 6 h.
+        let fakeExpiry = UserDefaults.standard.double(forKey: "expireStreamAfter")
+        if fakeExpiry > 0 { streamExpiresAt = Date().addingTimeInterval(fakeExpiry) }
+        #endif
         if stream.durationMs > 0 { duration = Double(stream.durationMs) / 1000 }
         log.notice("""
             Flux \(stream.clientName, privacy: .public), itag \(stream.itag), \
@@ -270,6 +324,7 @@ final class PlayerController {
         }
         observe(playerItem, videoId: item.videoId)
         player.replaceCurrentItem(with: playerItem)
+        updateNowPlaying()
         // Si l'utilisateur a mis en pause pendant qu'on cherchait l'adresse, on n'impose pas la lecture.
         guard status == .loading else { return }
         activateAudioSession()
@@ -278,6 +333,7 @@ final class PlayerController {
 
     private func fail(_ message: String) {
         log.error("Échec : \(message, privacy: .public)")
+        intendsToPlay = false
         status = .failed(message)
         // L'adresse gardée en cache est peut-être morte : on la redemandera au prochain essai.
         if let current { forgetStreamUrl(videoId: current.videoId) }
@@ -285,9 +341,11 @@ final class PlayerController {
 
     // MARK: - Session audio
 
-    /// `.playback` : le son joue même avec le bouton silencieux de l'iPhone activé, et c'est la
-    /// catégorie qui permettra la lecture en arrière-plan (étape 7, avec `UIBackgroundModes`).
-    private func configureAudioSession() {
+    /// `.playback` : le son joue même avec le bouton silencieux de l'iPhone activé, et, avec
+    /// `UIBackgroundModes` = `audio` (project.yml), continue quand l'app passe en arrière-plan ou
+    /// que l'iPhone se verrouille. Appelée aussi par `SystemMediaControls` si iOS relance son
+    /// service audio.
+    func configureAudioSession() {
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         } catch {
@@ -295,9 +353,29 @@ final class PlayerController {
         }
     }
 
-    /// Prévient iOS qu'on va jouer du son (coupe la musique d'une autre app, par exemple).
+    /// Prévient iOS qu'on va jouer du son (coupe la musique d'une autre app, par exemple). À faire
+    /// avant chaque lecture : après une interruption, la session a pu être désactivée.
     private func activateAudioSession() {
-        try? AVAudioSession.sharedInstance().setActive(true)
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            log.error("Activation de la session audio : \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    // MARK: - Écran verrouillé
+
+    /// Donne à `SystemMediaControls` ce que l'écran verrouillé doit afficher. La position vient
+    /// d'AVPlayer quand il a une piste (plus juste que `position`, mise à jour toutes les 0,5 s).
+    private func updateNowPlaying() {
+        let now = player.currentItem != nil && !isSeeking && pendingSeek == nil
+            ? player.currentTime().seconds : position
+        system?.update(
+            item: current,
+            duration: duration,
+            position: now.isFinite ? min(max(0, now), duration) : position,
+            isPlaying: status == .playing
+        )
     }
 
     // MARK: - Observation d'AVPlayer
@@ -463,6 +541,7 @@ final class PlayerController {
     private func playedToEnd() {
         log.notice("Fin de lecture à \(self.position, format: .fixed(precision: 1)) s")
         position = duration
+        intendsToPlay = false
         status = .ended
     }
 }

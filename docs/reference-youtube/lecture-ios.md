@@ -116,7 +116,7 @@ l'argument Debug `-seekScript` en enchaîne une série sur le simulateur.
 | Hypothèse | Mesure | Verdict |
 |---|---|---|
 | 1. La durée doublée (AVFoundation : 524,5 s pour 262,2 s) fausse la position visée | ~40 déplacements (début, milieu, fin, rapides) : AVPlayer arrive **exactement** à la position demandée (`currentTime` = cible à 0,01 s) en 40 à 55 ms, puis avance. La barre utilise la durée de YouTube, pas celle d'AVFoundation. | **Non** pour la position. **Oui** pour la fin : voir plus bas. |
-| 2. YouTube refuse ou bride les `Range` au milieu du fichier (client non connecté) | curl, 2 titres, `Range` au début, à ½, à ¾, aux derniers 64 Ko, au dernier octet et `<milieu>-` (jusqu'au bout), avec le User-Agent VISIONOS et celui d'AVPlayer (`AppleCoreMedia`) : **48 requêtes, toutes 206, toutes complètes**, 25 à 590 ms, aucune redirection, juste après l'obtention de l'adresse et 5 min plus tard. | **Non** (VISIONOS, sans connexion, ce jour-là). |
+| 2. YouTube refuse ou bride les `Range` au milieu du fichier (client non connecté) | curl, 2 titres, `Range` au début, à ½, à ¾, aux derniers 64 Ko, au dernier octet et `<milieu>-` (jusqu'au bout), avec le User-Agent VISIONOS et celui d'AVPlayer (`AppleCoreMedia`) : **72 requêtes, toutes 206, toutes complètes**, 25 ms à 2 s, aucune redirection, juste après l'obtention de l'adresse, 5 min et 15 min plus tard. | **Non** (VISIONOS, sans connexion, ce jour-là). |
 | 3. L'adresse expire ou redirige | Les adresses valent ~6 h (`expire=` = obtention + 21 600 s). Aucune redirection observée ; AVPlayer suit seul les 302 (étape 6). | **Non** pendant une chanson ; possible après une longue pause (traité à l'étape 7). |
 | 4. Un problème d'état dans `PlayerController` | Reproduit, deux fois. | **Oui** : corrigé. |
 
