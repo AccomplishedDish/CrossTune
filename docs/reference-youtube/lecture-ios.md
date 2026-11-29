@@ -105,3 +105,39 @@ l'affiche dans le lecteur. Les options, par coût croissant :
 | Client web + déchiffrement | QuickJS d'`innertubex` (déjà compilé pour iOS) pour la signature et `n` ; étape 10 | moyen : ~1 Mo de binaire, 192 Mio de mémoire au pire, une requête du script du lecteur (~2,6 Mo) |
 | PoToken | `WKWebView` + `resources/web/po_token.html` (BotGuard), branché sur `TokenProvider` d'`innertubex` | moyen à élevé : une WebView cachée, jusqu'à 20 s au premier jeton, fragile |
 | SABR | protocole des applis officielles (`innertubex/…/sabr/`) et un `AVAssetResourceLoaderDelegate` qui recolle les segments | élevé : c'est le module `sabr` d'InterTune à réécrire pour AVPlayer |
+
+## Le déplacement dans la chanson (diagnostic du 29 nov. 2026)
+
+Sur l'iPhone, déplacer la barre de progression échouait parfois (la lecture ne reprenait pas à la
+nouvelle position). Quatre hypothèses ont été mesurées, sans en privilégier une. Chaque déplacement
+est maintenant journalisé (`PlayerController.seek`, voir CLAUDE.md pour lire les journaux) et
+l'argument Debug `-seekScript` en enchaîne une série sur le simulateur.
+
+| Hypothèse | Mesure | Verdict |
+|---|---|---|
+| 1. La durée doublée (AVFoundation : 524,5 s pour 262,2 s) fausse la position visée | ~40 déplacements (début, milieu, fin, rapides) : AVPlayer arrive **exactement** à la position demandée (`currentTime` = cible à 0,01 s) en 40 à 55 ms, puis avance. La barre utilise la durée de YouTube, pas celle d'AVFoundation. | **Non** pour la position. **Oui** pour la fin : voir plus bas. |
+| 2. YouTube refuse ou bride les `Range` au milieu du fichier (client non connecté) | curl, 2 titres, `Range` au début, à ½, à ¾, aux derniers 64 Ko, au dernier octet et `<milieu>-` (jusqu'au bout), avec le User-Agent VISIONOS et celui d'AVPlayer (`AppleCoreMedia`) : **48 requêtes, toutes 206, toutes complètes**, 25 à 590 ms, aucune redirection, juste après l'obtention de l'adresse et 5 min plus tard. | **Non** (VISIONOS, sans connexion, ce jour-là). |
+| 3. L'adresse expire ou redirige | Les adresses valent ~6 h (`expire=` = obtention + 21 600 s). Aucune redirection observée ; AVPlayer suit seul les 302 (étape 6). | **Non** pendant une chanson ; possible après une longue pause (traité à l'étape 7). |
+| 4. Un problème d'état dans `PlayerController` | Reproduit, deux fois. | **Oui** : corrigé. |
+
+Ce qui a été reproduit sur le simulateur, et corrigé :
+
+- **Déplacement pendant le chargement perdu.** La barre est active dès le toucher d'un résultat
+  (la durée vient de la recherche), mais tant que `streamUrl` n'a pas répondu, AVPlayer n'a pas de
+  piste : il ignorait le déplacement et partait de 0. Le déplacement est maintenant gardé
+  (`pendingSeek`) et appliqué dès que la piste est prête.
+- **Après la fin, un déplacement laissait le lecteur en pause.** Il relance désormais la lecture
+  depuis la nouvelle position, même si plusieurs déplacements s'enchaînent aussitôt.
+- **Blocage juste avant la fin** (1 fois sur ~17 déplacements à 1 s de la fin) : AVPlayer s'arrête à
+  262,1 s en `waitingToMinimizeStalls` (« Lecture bloquée (tampon vide) »), alors que le fichier
+  entier est chargé et que l'audio va jusqu'à 262,24 s (`afinfo` : 11 564 992 échantillons à
+  44 100 Hz). C'est la fausse durée : AVPlayer croit qu'il reste 262 s de piste et attend les
+  données qui les contiendraient. `forwardPlaybackEndTime` ne suffit pas toujours ; filet de
+  sécurité : une attente de plus d'1,5 s dans la dernière seconde et demie compte comme la fin.
+- La barre ne revient plus brièvement à l'ancienne position pendant un déplacement (`isSeeking`).
+
+**Limite de la mesure** : sur le simulateur, AVPlayer télécharge tout le fichier d'un coup
+(~4 Mo à 70 Mb/s) ; il n'a donc jamais eu besoin d'une requête `Range` au milieu.
+`preferredForwardBufferDuration` ne change rien pour un fichier MP4 simple. Sur un iPhone en réseau
+mobile lent, un déplacement au-delà de ce qui est chargé fera une nouvelle requête : curl dit
+qu'elle doit réussir, mais seul le journal de l'iPhone le confirmera.

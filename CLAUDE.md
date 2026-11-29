@@ -205,12 +205,31 @@ Dans Xcode : choisir un simulateur iPhone en haut, puis ⌘R.
 
 **Scénario de vérification (Debug seulement)**, par arguments de lancement : `-searchQuery "…"`
 lance la recherche, `-autoplayFirst YES` lit le premier résultat, `-openNowPlaying YES` ouvre le
-lecteur plein écran, `-seekToEndAfter 35` saute à 10 s de la fin une fois la position à 35 s. Le
-journal du lecteur (positions toutes les 5 s, « Fin de lecture ») se suit avec :
+lecteur plein écran, `-seekToEndAfter 35` saute à 10 s de la fin une fois la position à 35 s,
+`-seekScript "0:100 8:30 0.3:-10"` enchaîne des déplacements « attente:cible » (attente en
+secondes depuis le déplacement précédent ; cible négative = depuis la fin). Le journal du lecteur
+(positions toutes les 5 s, chaque déplacement numéroté, « Fin de lecture ») se suit avec :
 
 ```
 xcrun simctl spawn booted log stream --level info --predicate 'subsystem == "dev.accomplished.crosstune"'
 ```
+
+**Récupérer les journaux de l'iPhone** (par exemple quand un déplacement échoue) : les messages
+du lecteur sont au niveau `notice` ou `error`, qu'iOS garde un moment (de quelques heures à un jour
+selon l'activité). Noter l'heure, puis, le plus tôt possible :
+
+1. Brancher l'iPhone au Mac (USB), le déverrouiller.
+2. Ouvrir **Console.app** (Applications → Utilitaires), choisir l'iPhone dans la colonne de gauche.
+3. Pour reproduire en direct : cliquer « Démarrer la diffusion », menu Action → cocher « Inclure
+   les messages d'info », puis taper `subsystem:dev.accomplished.crosstune` dans la recherche.
+4. Pour récupérer ce qui s'est passé avant : dans un terminal,
+   `sudo log collect --device --last 1h --output ~/Desktop/crosstune.logarchive` (1h, 4h…),
+   puis ouvrir le `.logarchive` dans Console.app et filtrer de même. Le copier-coller à Claude.
+
+Chaque déplacement donne trois lignes : « Déplacement n°N : demandé… » (état avant), « … terminé
+en X ms » (position atteinte), puis 3 s après « la lecture a repris » ou, en erreur, la position et
+la raison d'attente d'AVPlayer. « Journal d'accès » / « Journal d'erreurs d'AVPlayer » montrent les
+connexions à `googlevideo.com`.
 
 **Comment le Kotlin arrive dans l'app.** Avant de compiler le Swift, Xcode lance la phase
 « Compiler le code Kotlin » (`ios/scripts/compile-kotlin.sh`), qui appelle
@@ -318,3 +337,14 @@ qui se croisent). Une seule image 1024 × 1024, opaque ; Xcode en tire toutes le
   corrigé par `forwardPlaybackEndTime` = durée de YouTube. Simulateur : 35 s de lecture en temps
   réel, saut à 216 s, « Fin de lecture à 226,4 s ». Détails : `docs/reference-youtube/lecture-ios.md`.
   Capture : `docs/captures/etape-6.png`.
+- **Diagnostic du déplacement** (29 nov. 2026) : chaque déplacement est journalisé (état avant,
+  durée de YouTube et d'AVFoundation, tampon, résultat, vérification 3 s après, journaux d'accès et
+  d'erreurs) ; argument Debug `-seekScript`. Mesures : ~40 déplacements sur le simulateur arrivent
+  à la position exacte en 40-55 ms ; 48 requêtes `Range` curl (début, milieu, fin, deux User-Agent,
+  à 0 et 5 min) toutes 206 et complètes : ni la position visée (1), ni YouTube (2), ni l'expiration
+  (3, ~6 h) ne sont en cause. Trois défauts reproduits et corrigés : déplacement pendant le
+  chargement perdu (AVPlayer sans piste) ; après la fin, déplacement laissé en pause ; blocage
+  à 0,1 s de la fin (1 fois sur ~17, AVPlayer attend les données de la durée doublée) traité comme
+  la fin. Journaux du lecteur au niveau `notice` (gardés par l'iPhone) ; comment les récupérer :
+  « Récupérer les journaux de l'iPhone ». Limite : le simulateur charge tout le fichier d'un coup,
+  donc les `Range` au milieu d'AVPlayer restent à confirmer sur l'iPhone.

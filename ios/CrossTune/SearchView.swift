@@ -113,7 +113,10 @@ struct SearchView: View {
     /// - `-searchQuery "daft punk"` pré-remplit et lance la recherche ;
     /// - `-autoplayFirst YES` lance ensuite le premier résultat ;
     /// - `-openNowPlaying YES` ouvre le lecteur plein écran ;
-    /// - `-seekToEndAfter 35` : une fois la position à 35 s, se déplace à 10 s de la fin.
+    /// - `-seekToEndAfter 35` : une fois la position à 35 s, se déplace à 10 s de la fin ;
+    /// - `-seekScript "0:100 8:30 0.3:60"` : une suite de déplacements « attente:cible », en
+    ///   secondes, comptées depuis le lancement de la chanson (l'attente) ; une cible négative se
+    ///   compte depuis la fin (-10 = 10 s avant la fin).
     private func runDebugScenarioIfAsked() async {
         #if DEBUG
         let defaults = UserDefaults.standard
@@ -130,6 +133,15 @@ struct SearchView: View {
             try? await Task.sleep(for: .milliseconds(200))
         }
         if defaults.bool(forKey: "openNowPlaying") { showsNowPlaying = true }
+        if let script = defaults.string(forKey: "seekScript") {
+            for step in script.split(separator: " ") {
+                let parts = step.split(separator: ":").compactMap { Double($0) }
+                guard parts.count == 2 else { continue }
+                try? await Task.sleep(for: .seconds(parts[0]))
+                player.seek(to: parts[1] < 0 ? player.duration + parts[1] : parts[1])
+            }
+            return
+        }
         let seekAfter = defaults.double(forKey: "seekToEndAfter")
         guard seekAfter > 0 else { return }
         while player.position < seekAfter || player.duration <= 0 {

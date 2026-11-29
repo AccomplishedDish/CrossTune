@@ -56,8 +56,20 @@ final class PlayerController {
     @ObservationIgnored private var itemObservers: [NSKeyValueObservation] = []
     @ObservationIgnored private var endObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var lastLoggedSecond = -1
+    /// Numéro du dernier déplacement, pour suivre chacun dans le journal.
+    @ObservationIgnored private var seekCount = 0
+    /// Un déplacement demandé avant que la piste soit prête, à faire dès qu'elle l'est.
+    @ObservationIgnored private var pendingSeek: Double?
+    /// Vrai entre la demande d'un déplacement et sa fin : AVPlayer donne encore l'ancienne
+    /// position pendant ce temps, qu'on ne doit pas afficher (la barre sauterait en arrière).
+    @ObservationIgnored private var isSeeking = false
+    /// La chanson était finie quand on a déplacé la barre : relancer la lecture une fois arrivé.
+    @ObservationIgnored private var resumeAfterSeek = false
 
     /// Le journal de l'app (visible dans Console.app ou avec `log stream`, voir CLAUDE.md).
+    /// Niveau `.notice` (et `.error`) plutôt que `.info` : iOS garde ces messages un moment sur
+    /// l'iPhone, on peut donc les récupérer après coup ; les `.info` ne sont gardés que si
+    /// Console.app les recevait déjà au moment où ça s'est passé.
     private let log = Logger(subsystem: "dev.accomplished.crosstune", category: "Player")
 
     init() {
@@ -76,7 +88,7 @@ final class PlayerController {
         duration = Double(item.durationSeconds)
         clientName = nil
         status = .loading
-        log.info("Chargement de \(item.videoId, privacy: .public) « \(item.title, privacy: .public) »")
+        log.notice("Chargement de \(item.videoId, privacy: .public) « \(item.title, privacy: .public) »")
 
         loadTask = Task {
             do {
@@ -102,9 +114,8 @@ final class PlayerController {
             activateAudioSession()
             player.play()
         case .ended:
+            // `seek` relance la lecture quand la chanson était finie.
             seek(to: 0)
-            activateAudioSession()
-            player.play()
         case .failed:
             if let current { play(current) }
         case .idle:
@@ -116,14 +127,115 @@ final class PlayerController {
     func seek(to seconds: Double) {
         let target = max(0, min(seconds, duration))
         position = target
-        if status == .ended { status = .paused }
-        log.info("Déplacement à \(target, format: .fixed(precision: 1)) s sur \(self.duration, format: .fixed(precision: 1)) s")
+        // Après la fin, déplacer la barre relance la lecture depuis là (sinon AVPlayer reste en
+        // pause : c'est le « déplacement qui ne reprend pas » mesuré pendant le diagnostic).
+        // L'intention est gardée (`resumeAfterSeek`) jusqu'à la fin du dernier déplacement : si un
+        // second suit aussitôt, il interrompt le premier mais doit relancer la lecture à sa place.
+        if status == .ended {
+            resumeAfterSeek = true
+            status = .loading
+        }
+        seekCount += 1
+        let number = seekCount
+        let item = player.currentItem
+        // Journal de diagnostic (voir CLAUDE.md, « Récupérer les journaux de l'iPhone ») : tout ce
+        // qu'il faut pour comprendre un déplacement qui échoue.
+        log.notice("""
+            Déplacement n°\(number) : demandé \(seconds, format: .fixed(precision: 1)) s, \
+            visé \(target, format: .fixed(precision: 1)) s, durée YouTube \(self.duration, format: .fixed(precision: 1)) s, \
+            durée AVFoundation \(item?.duration.seconds ?? .nan, format: .fixed(precision: 1)) s, \
+            état \(String(describing: self.status), privacy: .public), \
+            item \(Self.describe(item?.status), privacy: .public), \
+            timeControl \(self.player.timeControlStatus.rawValue), \
+            position AVPlayer \(self.player.currentTime().seconds, format: .fixed(precision: 1)) s, \
+            tampon \(Self.describe(item?.loadedTimeRanges), privacy: .public), \
+            déplaçable \(Self.describe(item?.seekableTimeRanges), privacy: .public)
+            """)
+        // Pendant le chargement (adresse demandée à YouTube, ou piste pas encore prête), AVPlayer
+        // ignorerait le déplacement et partirait de 0 : on le garde pour l'appliquer dès que la
+        // piste est prête (`itemStatusChanged`).
+        guard let item, item.status == .readyToPlay else {
+            pendingSeek = target
+            log.notice("Déplacement n°\(number) mis de côté jusqu'à ce que la piste soit prête")
+            return
+        }
+        pendingSeek = nil
+        isSeeking = true
+        let started = Date()
         // Tolérance nulle : on veut arriver exactement là, pas à l'image clé la plus proche.
         player.seek(
             to: CMTime(seconds: target, preferredTimescale: 600),
             toleranceBefore: .zero,
             toleranceAfter: .zero
-        )
+        ) { [weak self] finished in
+            // Le rappel arrive sur un fil quelconque : on repasse sur le fil principal.
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // Seul le dernier déplacement compte : un ancien, interrompu, ne touche à rien.
+                if number == self.seekCount {
+                    self.isSeeking = false
+                    if self.resumeAfterSeek, finished {
+                        self.resumeAfterSeek = false
+                        self.activateAudioSession()
+                        self.player.play()
+                    }
+                }
+                self.seekFinished(number, finished: finished, target: target, item: item, since: started)
+            }
+        }
+    }
+
+    /// Journalise la fin d'un déplacement, puis, 3 s plus tard, vérifie que la lecture a repris.
+    private func seekFinished(_ number: Int, finished: Bool, target: Double, item: AVPlayerItem, since started: Date) {
+        let elapsed = Date().timeIntervalSince(started) * 1000
+        log.notice("""
+            Déplacement n°\(number) \(finished ? "terminé" : "interrompu (un autre l'a remplacé)", privacy: .public) \
+            en \(elapsed, format: .fixed(precision: 0)) ms : position AVPlayer \
+            \(self.player.currentTime().seconds, format: .fixed(precision: 2)) s, item \(Self.describe(item.status), privacy: .public), \
+            timeControl \(self.player.timeControlStatus.rawValue), \
+            attente \(self.player.reasonForWaitingToPlay?.rawValue ?? "-", privacy: .public)
+            """)
+        guard finished else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, self.player.currentItem === item, number == self.seekCount else { return }
+            let now = self.player.currentTime().seconds
+            let moved = now - target
+            // En lecture, la position doit avoir avancé d'environ 3 s.
+            if self.player.timeControlStatus == .playing, moved > 1 {
+                self.log.notice("Déplacement n°\(number) : la lecture a repris (\(now, format: .fixed(precision: 1)) s)")
+            } else {
+                self.log.error("""
+                    Déplacement n°\(number) : 3 s après, position \(now, format: .fixed(precision: 1)) s \
+                    (visé \(target, format: .fixed(precision: 1)) s), état \(String(describing: self.status), privacy: .public), \
+                    timeControl \(self.player.timeControlStatus.rawValue), \
+                    attente \(self.player.reasonForWaitingToPlay?.rawValue ?? "-", privacy: .public), \
+                    erreur \(item.error?.localizedDescription ?? "-", privacy: .public)
+                    """)
+            }
+        }
+    }
+
+    // MARK: - Aides au diagnostic
+
+    private static func describe(_ status: AVPlayerItem.Status?) -> String {
+        switch status {
+        case .readyToPlay: "prêt"
+        case .failed: "échec"
+        case .unknown: "inconnu"
+        case nil: "aucun"
+        @unknown default: "?"
+        }
+    }
+
+    /// [0-12.5, 30-40] : des intervalles de temps, en secondes.
+    private static func describe(_ ranges: [NSValue]?) -> String {
+        guard let ranges else { return "-" }
+        let parts = ranges.map { value in
+            let range = value.timeRangeValue
+            return String(format: "%.1f-%.1f", range.start.seconds, range.end.seconds)
+        }
+        return "[" + parts.joined(separator: ", ") + "]"
     }
 
     // MARK: - Chargement
@@ -136,7 +248,7 @@ final class PlayerController {
         }
         clientName = stream.clientName
         if stream.durationMs > 0 { duration = Double(stream.durationMs) / 1000 }
-        log.info("""
+        log.notice("""
             Flux \(stream.clientName, privacy: .public), itag \(stream.itag), \
             \(stream.contentLength) octets, \(stream.durationMs) ms
             """)
@@ -158,6 +270,8 @@ final class PlayerController {
         }
         observe(playerItem, videoId: item.videoId)
         player.replaceCurrentItem(with: playerItem)
+        // Si l'utilisateur a mis en pause pendant qu'on cherchait l'adresse, on n'impose pas la lecture.
+        guard status == .loading else { return }
         activateAudioSession()
         player.play()
     }
@@ -239,7 +353,28 @@ final class PlayerController {
             let text = "code \(event?.errorStatusCode ?? 0) \(event?.errorDomain ?? "") \(event?.errorComment ?? "")"
             MainActor.assumeIsolated { self?.log.error("Journal d'erreurs d'AVPlayer : \(text, privacy: .public)") }
         }
-        endObservers = [ended, failed, errorLog]
+        // Le journal d'accès : une entrée par connexion au serveur (adresse, octets, coupures).
+        let accessLog = center.addObserver(
+            forName: AVPlayerItem.newAccessLogEntryNotification, object: item, queue: .main
+        ) { [weak self] notification in
+            guard let event = (notification.object as? AVPlayerItem)?.accessLog()?.events.last else { return }
+            let host = event.uri.flatMap { URL(string: $0)?.host } ?? "?"
+            let text = """
+                serveur \(host), changements de serveur \(event.numberOfServerAddressChanges), \
+                \(event.numberOfBytesTransferred) octets, \(event.numberOfStalls) blocages, \
+                débit observé \(Int(event.observedBitrate)) b/s
+                """
+            MainActor.assumeIsolated { self?.log.notice("Journal d'accès d'AVPlayer : \(text, privacy: .public)") }
+        }
+        let stalled = center.addObserver(
+            forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.log.error("Lecture bloquée (tampon vide) à \(self.player.currentTime().seconds, format: .fixed(precision: 1)) s")
+            }
+        }
+        endObservers = [ended, failed, errorLog, accessLog, stalled]
     }
 
     /// Oublie la chanson précédente et ses observateurs.
@@ -249,28 +384,35 @@ final class PlayerController {
         endObservers = []
         player.replaceCurrentItem(with: nil)
         lastLoggedSecond = -1
+        pendingSeek = nil
+        isSeeking = false
+        resumeAfterSeek = false
     }
 
     private func timeChanged(_ seconds: Double) {
-        guard seconds.isFinite, current != nil, !isScrubbing, status != .ended else { return }
+        guard seconds.isFinite, current != nil, !isScrubbing, !isSeeking, pendingSeek == nil, status != .ended else { return }
         position = seconds
         // Une ligne de journal toutes les 5 secondes : de quoi vérifier que la lecture avance.
         let second = Int(seconds)
         if status == .playing, second % 5 == 0, second != lastLoggedSecond {
             lastLoggedSecond = second
-            log.info("Position \(second) s / \(Int(self.duration)) s")
+            log.notice("Position \(second) s / \(Int(self.duration)) s")
         }
     }
 
     private func timeControlChanged(_ value: AVPlayer.TimeControlStatus) {
         guard current != nil else { return }
-        log.debug("timeControlStatus = \(value.rawValue) à \(self.position, format: .fixed(precision: 1)) s")
+        log.notice("""
+            timeControlStatus = \(value.rawValue) à \(self.player.currentTime().seconds, format: .fixed(precision: 1)) s \
+            (attente : \(self.player.reasonForWaitingToPlay?.rawValue ?? "-", privacy: .public))
+            """)
         switch value {
         case .playing:
             status = .playing
         case .waitingToPlayAtSpecifiedRate:
             if case .failed = status { return }
             status = .loading
+            watchForStallAtEnd()
         case .paused:
             // Une pause demandée par AVPlayer lui-même (fin, échec) ne doit pas écraser ces états.
             if status == .playing || status == .loading { status = .paused }
@@ -279,13 +421,38 @@ final class PlayerController {
         }
     }
 
+    /// Filet de sécurité mesuré pendant le diagnostic : une fois sur une quinzaine environ, après un
+    /// déplacement à 1 s de la fin, AVPlayer s'est arrêté à 0,1 s de la fin en « attente »
+    /// (`waitingToMinimizeStalls`) sans jamais signaler la fin, alors que tout le fichier était
+    /// chargé : sans doute la fausse durée doublée, AVPlayer attendant des données qui n'existent
+    /// pas. Si l'attente dure plus d'1,5 s dans la dernière seconde et demie, on la traite comme la fin.
+    private func watchForStallAtEnd() {
+        guard let item = player.currentItem, duration > 0,
+              player.currentTime().seconds >= duration - 1.5 else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self, self.player.currentItem === item, self.status == .loading,
+                  self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+            self.log.error("""
+                Attente sans fin à \(self.player.currentTime().seconds, format: .fixed(precision: 2)) s \
+                (fin à \(self.duration, format: .fixed(precision: 2)) s) : traitée comme la fin de la chanson
+                """)
+            self.player.pause()
+            self.playedToEnd()
+        }
+    }
+
     private func itemStatusChanged(_ value: AVPlayerItem.Status, error: String?, duration seconds: Double) {
         switch value {
         case .readyToPlay:
             // Pour le diagnostic : la durée vue par AVFoundation, environ le double de la vraie
             // (voir `start`). On garde celle de YouTube ; on ne prend celle-ci que faute de mieux.
-            log.info("Prêt à lire (durée selon AVFoundation : \(seconds, format: .fixed(precision: 2)) s)")
+            log.notice("Prêt à lire (durée selon AVFoundation : \(seconds, format: .fixed(precision: 2)) s)")
             if duration <= 0, seconds.isFinite, seconds > 0 { duration = seconds }
+            if let target = pendingSeek {
+                log.notice("Déplacement mis de côté, appliqué maintenant : \(target, format: .fixed(precision: 1)) s")
+                seek(to: target)
+            }
         case .failed:
             fail("AVPlayer n'a pas pu lire le flux : \(error ?? "erreur inconnue")")
         default:
@@ -294,7 +461,7 @@ final class PlayerController {
     }
 
     private func playedToEnd() {
-        log.info("Fin de lecture à \(self.position, format: .fixed(precision: 1)) s")
+        log.notice("Fin de lecture à \(self.position, format: .fixed(precision: 1)) s")
         position = duration
         status = .ended
     }
