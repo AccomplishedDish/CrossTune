@@ -1,0 +1,1334 @@
+{
+ "contents": {
+  "singleColumnMusicWatchNextResultsRenderer": {
+   "tabbedRenderer": {
+    "watchNextTabbedResultsRenderer": {
+     "tabs": [
+      {
+       "tabRenderer": {
+        "title": "À suivre",
+        "content": {
+         "musicQueueRenderer": {
+          "hack": true
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "continuationContents": {
+  "playlistPanelContinuation": {
+   "contents": [
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Something About Us"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Daft Punk",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "111 M de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "1 M \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/sOS9aOIXPEk/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3ltm3_U8JuyUXrjeWnv0ab5w6zuRQ",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/sOS9aOIXPEk/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3me0SMj9-Cfzs3qgacmtuEE7IrV2A",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/sOS9aOIXPEk/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3kgpchFVWxL-f6uXpHNphUI81OCyw",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "3:49"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "3 minutes et 49 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "sOS9aOIXPEk",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 1,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQMjg5RjRBNDZERjBBMzBEMrAIAg%3D%3D",
+        "playlistSetVideoId": "289F4A46DF0A30D2",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "sOS9aOIXPEk",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Daft Punk"
+        }
+       ]
+      },
+      "playlistSetVideoId": "289F4A46DF0A30D2",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "sOS9aOIXPEk"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Music Sounds Better With You (Radio Edit)"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Stardust",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCjuD2g8i12Kwl-7NUOthFgw",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "197 M de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "1,6 M \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/FQlAEiCb8m0/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3k0nCqXUKvK7LTZD3zV_OutdrmjGw",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/FQlAEiCb8m0/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3kUQ8wlKX4uPnbC5BUwM5upKKlAhA",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/FQlAEiCb8m0/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3l5-erUPjUAz06dFGskmbmRKCTlOw",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "4:23"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "4 minutes et 23 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "FQlAEiCb8m0",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 2,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQMDE3MjA4RkFBODUyMzNGObAIAg%3D%3D",
+        "playlistSetVideoId": "017208FAA85233F9",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "FQlAEiCb8m0",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Stardust"
+        }
+       ]
+      },
+      "playlistSetVideoId": "017208FAA85233F9",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "FQlAEiCb8m0"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Call on Me (Radio Mix)"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Eric Prydz",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCGCvz1jjE9fx6XOPtPEOBxQ",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "107 M de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "411 k \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/L_fCqg92qks/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3n4M_pNl7440nVvsZ55T7GkioDEMg",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/L_fCqg92qks/hqdefault.jpg?sqp=-oaymwEWCOADEI4CIAQqCggAEOADGC0guwJIWg&rs=AMzJL3laqt9XnPgNK7e8Rbbp4RlNTkMR7A",
+         "width": 480,
+         "height": 270
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "2:52"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "2 minutes et 52 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "L_fCqg92qks",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 3,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQNTIxNTJCNDk0NkMyRjczRtIHCQlOARCCnT_ysLAIAg%3D%3D",
+        "playlistSetVideoId": "52152B4946C2F73F",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "L_fCqg92qks",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Eric Prydz"
+        }
+       ]
+      },
+      "playlistSetVideoId": "52152B4946C2F73F",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "L_fCqg92qks"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Feel Good Inc."
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Gorillaz",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCNIV5B_aJnLrKDSnW_MOmcQ",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "1,2 Md de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "9,5 M \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/HyHNuVaZJ-k/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3nF47oJMdztZYo06_TV0eLTiX51YQ",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/HyHNuVaZJ-k/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3kK4Sqywl72Tj4fHO-vZq-zk520dw",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/HyHNuVaZJ-k/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3n_lql0X71e235kcyeZiLs_uiPqNA",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "4:15"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "4 minutes et 15 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "HyHNuVaZJ-k",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 4,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQMDkwNzk2QTc1RDE1MzkzMrAIAg%3D%3D",
+        "playlistSetVideoId": "090796A75D153932",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "HyHNuVaZJ-k",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Gorillaz"
+        }
+       ]
+      },
+      "playlistSetVideoId": "090796A75D153932",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "HyHNuVaZJ-k"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "One More Time"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Daft Punk",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "626 M de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "3,6 M \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/FGBhQbmPwH8/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3n3_qY4XRLapf4YMTv5EuAp3xtbfw",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/FGBhQbmPwH8/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3kkO-1yipseFU6gvv7RYXwGeDzUlQ",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/FGBhQbmPwH8/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3nD-EQlXTRI8fFg7J0ZZKKWtHaH2Q",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "5:22"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "5 minutes et 22 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "FGBhQbmPwH8",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 5,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQMTJFRkIzQjFDNTdERTRFMbAIAg%3D%3D",
+        "playlistSetVideoId": "12EFB3B1C57DE4E1",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "FGBhQbmPwH8",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Daft Punk"
+        }
+       ]
+      },
+      "playlistSetVideoId": "12EFB3B1C57DE4E1",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "FGBhQbmPwH8"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Weapon of Choice"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Fatboy Slim",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCNekatqy_ys1SX8NfjpwixA",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "96 M de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "890 k \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/wCDIYvFmgW8/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3m2M4W0dmV87rCWnidWDGbFbTO0cA",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/wCDIYvFmgW8/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3kp12sctuMOWg9iyedtAJp9_9IvOg",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/wCDIYvFmgW8/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3knMkFqO6KalcwbpMbpvZtzJy45eA",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "3:46"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "3 minutes et 46 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "wCDIYvFmgW8",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 6,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQNTMyQkIwQjQyMkZCQzdFQ7AIAg%3D%3D",
+        "playlistSetVideoId": "532BB0B422FBC7EC",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "wCDIYvFmgW8",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Fatboy Slim"
+        }
+       ]
+      },
+      "playlistSetVideoId": "532BB0B422FBC7EC",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "wCDIYvFmgW8"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Little L (Official Video)"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Jamiroquai",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCUm5pe2-OfQVofZEQGuYGHg",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "81 M de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "319 k \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/1hHSH9sJUEo/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kCwd1BBIp9AQoqLfQp_XeCdNgTTQ",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/1hHSH9sJUEo/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3l4iNVc9MVqZvyKdfP0YcPp8B14_A",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/1hHSH9sJUEo/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3l5nX11gaZ44jTNn_XX2H9Il1juKw",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "3:57"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "3 minutes et 57 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "1hHSH9sJUEo",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 7,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQQ0FDREQ0NjZCM0VEMTU2NbAIAg%3D%3D",
+        "playlistSetVideoId": "CACDD466B3ED1565",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "1hHSH9sJUEo",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Jamiroquai"
+        }
+       ]
+      },
+      "playlistSetVideoId": "CACDD466B3ED1565",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "1hHSH9sJUEo"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Put Your Hands Up for Detroit (club mix)"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Fedde Le Grand",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCiA0Zl0amaizPGOO6Q214yg",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "31 M de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "248 k \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/cxhab3IMYm0/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kBAcyHFPd61am0of1ydrriPPMFmg",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/cxhab3IMYm0/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3mgW5LG1sIxURDhSKsn-9GLC9c1Mg",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/cxhab3IMYm0/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3lGOpLOujWdiAfU2kuy_eI-iuQUew",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "2:45"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "2 minutes et 45 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "cxhab3IMYm0",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 8,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQOTQ5NURGRDc4RDM1OTA0M7AIAg%3D%3D",
+        "playlistSetVideoId": "9495DFD78D359043",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "cxhab3IMYm0",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Fedde Le Grand"
+        }
+       ]
+      },
+      "playlistSetVideoId": "9495DFD78D359043",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "cxhab3IMYm0"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Aerodynamic"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Daft Punk",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "50 M de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "267 k \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/L93-7vRfxNs/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3nhFF5KYrmgE7jIVPsyHThOAw_TzA",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/L93-7vRfxNs/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3kCBWru8JousJrGnoVQQ960SFy7BQ",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/L93-7vRfxNs/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3nEOqZEYv8Zgbl93XMri_Zk_s_XgA",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "3:33"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "3 minutes et 33 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "L93-7vRfxNs",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 9,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQRjYzQ0Q0RDA0MTk4QjA0NrAIAg%3D%3D",
+        "playlistSetVideoId": "F63CD4D04198B046",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "L93-7vRfxNs",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Daft Punk"
+        }
+       ]
+      },
+      "playlistSetVideoId": "F63CD4D04198B046",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "L93-7vRfxNs"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Uptown Funk (avec Bruno Mars)"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Mark Ronson",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCm9XijVCOsRrxdx0giD_1fQ",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "5,9 Md de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "23 M \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/OPf0YbXqDm0/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3k5Vb4W1BImJ075d6qrwZ3o0YRDjQ",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/OPf0YbXqDm0/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3nU0re_uCJQG68ZWEt4AePd3f37bw",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/OPf0YbXqDm0/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3kC4MMq4PKHUn-cY1F6KwenLWPkyA",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "4:31"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "4 minutes et 31 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "OPf0YbXqDm0",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 10,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQNDc2QjBEQzI1RDdERUU4QbAIAg%3D%3D",
+        "playlistSetVideoId": "476B0DC25D7DEE8A",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "OPf0YbXqDm0",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Mark Ronson"
+        }
+       ]
+      },
+      "playlistSetVideoId": "476B0DC25D7DEE8A",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "OPf0YbXqDm0"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Where's Your Head At (Radio Edit)"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "Basement Jaxx",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UCAfJ3OKeayzTdq3tFyIrDHg",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "37 M de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "495 k \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/5rAOyh7YmEc/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3n_HNuqYzRr_4RI6xHNzRf0NPH6Og",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/5rAOyh7YmEc/hqdefault.jpg?sqp=-oaymwEWCOADEI4CIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mETe2oOXCVOeYwJKBQ1xU-Bd_ftg",
+         "width": 480,
+         "height": 270
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "4:12"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "4 minutes et 12 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "5rAOyh7YmEc",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 11,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQRDBBMEVGOTNEQ0U1NzQyQrAIAg%3D%3D",
+        "playlistSetVideoId": "D0A0EF93DCE5742B",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "5rAOyh7YmEc",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "Basement Jaxx"
+        }
+       ]
+      },
+      "playlistSetVideoId": "D0A0EF93DCE5742B",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "5rAOyh7YmEc"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    },
+    {
+     "playlistPanelVideoRenderer": {
+      "title": {
+       "runs": [
+        {
+         "text": "Party Rock Anthem (avec GoonRock et Lauren Bennett)"
+        }
+       ]
+      },
+      "longBylineText": {
+       "runs": [
+        {
+         "text": "LMFAO",
+         "navigationEndpoint": {
+          "browseEndpoint": {
+           "browseId": "UC0breVPBdX2Gqv5ygItUFYg",
+           "browseEndpointContextSupportedConfigs": {
+            "browseEndpointContextMusicConfig": {
+             "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+            }
+           }
+          }
+         }
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "2,6 Md de vues"
+        },
+        {
+         "text": " • "
+        },
+        {
+         "text": "12 M \"J'aime\""
+        }
+       ]
+      },
+      "thumbnail": {
+       "thumbnails": [
+        {
+         "url": "https://i.ytimg.com/vi/KQ6zr6kCPj8/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kHHNF2-7DFD3NTl6wcse_0qGYT0A",
+         "width": 400,
+         "height": 225
+        },
+        {
+         "url": "https://i.ytimg.com/vi/KQ6zr6kCPj8/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3kstgDFOrC399GSzrBAJg6fIdbPLg",
+         "width": 800,
+         "height": 450
+        },
+        {
+         "url": "https://i.ytimg.com/vi/KQ6zr6kCPj8/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3n6DmeZX8JMh1Sgzvyl4QmW-TWy5A",
+         "width": 853,
+         "height": 479
+        }
+       ]
+      },
+      "lengthText": {
+       "runs": [
+        {
+         "text": "6:16"
+        }
+       ],
+       "accessibility": {
+        "accessibilityData": {
+         "label": "6 minutes et 16 secondes"
+        }
+       }
+      },
+      "selected": false,
+      "navigationEndpoint": {
+       "watchEndpoint": {
+        "videoId": "KQ6zr6kCPj8",
+        "playlistId": "RDAMVMgAjR4_CbPpQ",
+        "index": 12,
+        "params": "OAHyAQQIAXgB6gQLZ0FqUjRfQ2JQcFE%3D",
+        "playerParams": "8AUBygYQOTg0QzU4NEIwODZBQTZEMrAIAg%3D%3D",
+        "playlistSetVideoId": "984C584B086AA6D2",
+        "watchEndpointMusicSupportedConfigs": {
+         "watchEndpointMusicConfig": {
+          "hasPersistentPlaylistPanel": true,
+          "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+         }
+        }
+       }
+      },
+      "videoId": "KQ6zr6kCPj8",
+      "shortBylineText": {
+       "runs": [
+        {
+         "text": "LMFAO"
+        }
+       ]
+      },
+      "playlistSetVideoId": "984C584B086AA6D2",
+      "canReorder": true,
+      "queueNavigationEndpoint": {
+       "queueAddEndpoint": {
+        "queueTarget": {
+         "videoId": "KQ6zr6kCPj8"
+        },
+        "queueInsertPosition": "INSERT_AT_END",
+        "params": "Q0FJJTNE"
+       }
+      }
+     }
+    }
+   ],
+   "playlistId": "RDAMVMgAjR4_CbPpQ",
+   "isInfinite": true,
+   "continuations": [
+    {
+     "nextRadioContinuationData": {
+      "continuation": "CDISWxILQ0ppbld1YTk4TkEiEVJEQU1WTWdBalI0X0NiUHBRMiR3QUVCOGdFQ2VBSHFCQXRuUVdwU05GOURZbEJ3VVElM0QlM0Q4MfoBEEQ2MjVBQjQwMjk0RDM4MUQYCg%3D%3D"
+     }
+    }
+   ],
+   "numItemsToShow": 25,
+   "shuffleToggleButton": {
+    "toggleButtonRenderer": {
+     "defaultIcon": {
+      "iconType": "MUSIC_SHUFFLE"
+     },
+     "defaultServiceEndpoint": {
+      "watchPlaylistEndpoint": {
+       "playlistId": "RDAMVMgAjR4_CbPpQ",
+       "params": "wAEB8gECGAE%3D"
+      }
+     },
+     "toggledIcon": {
+      "iconType": "MUSIC_SHUFFLE"
+     },
+     "toggledServiceEndpoint": {
+      "watchPlaylistEndpoint": {
+       "playlistId": "RDAMVMgAjR4_CbPpQ",
+       "params": "wAEB"
+      }
+     }
+    }
+   }
+  }
+ }
+}

@@ -53,6 +53,8 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+            // Pour lire les réponses « next » enregistrées (RadioTest) avec kotlinx.serialization.
+            implementation(libs.ktor.serialization.json)
         }
     }
 }

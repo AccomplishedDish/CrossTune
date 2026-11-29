@@ -55,7 +55,7 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 8.**
+**Étape courante : 9.**
 
 | # | Étape | Commit | Comment vérifier |
 |---|---|---|---|
@@ -81,6 +81,7 @@ SABR, reconnaissance de musique (`fingerprint`).
 - `innertube/` : module KMP depuis l'étape 5 (voir « Fichiers d'innertube propres à la JVM »).
 - `kugou/`, `lastfm/`, `fingerprint/` : modules Kotlin/JVM à porter en KMP.
 - `ios/` : l'app SwiftUI. `project.yml` (XcodeGen), `CrossTune/` (code Swift et `Assets.xcassets`),
+  `CrossTuneTests/` (tests Swift Testing, `xcodebuild test -scheme CrossTune -destination …`),
   `scripts/compile-kotlin.sh` (phase de build) et `scripts/make-icon.swift` (icône provisoire).
 - `shared/` : module KMP « façade » appelé par l'app SwiftUI ; dépend d'`innertubex` et de `lrclib` ;
   produit `Shared.xcframework` (voir « Pont Kotlin vers Swift »).
@@ -253,12 +254,20 @@ qui se croisent). Une seule image 1024 × 1024, opaque ; Xcode en tire toutes le
 **Lecture en arrière-plan et système (étape 7).** `UIBackgroundModes` = `audio` est écrit par
 XcodeGen dans `ios/CrossTune/Info.plist` (section `info:` de `project.yml` ; ne pas modifier ce
 fichier à la main). `SystemMediaControls.swift` gère l'écran verrouillé (`MPNowPlayingInfoCenter`),
-les commandes du système (`MPRemoteCommandCenter` : lecture, pause, basculer, déplacement ;
-suivant/précédent désactivés jusqu'à l'étape 8), les interruptions et les sorties audio. Arguments
+les commandes du système (`MPRemoteCommandCenter` : lecture, pause, basculer, déplacement,
+suivant/précédent depuis l'étape 8), les interruptions et les sorties audio. Arguments
 Debug pour imiter ces événements (l'app réagit, iOS n'est pas en jeu) : `-simulateInterruption
 "10:6"`, `-simulateRouteLoss 10`, `-pauseFor "10:30"`, `-expireStreamAfter 20`. Attention : le
 simulateur ne suspend pas les apps en arrière-plan, même sans `UIBackgroundModes` ; seul l'iPhone
 prouve la lecture écran verrouillé.
+
+**File d'attente (étape 8).** `QueueModel.swift` : la file (titres, place du titre en cours,
+radio), sans AVPlayer, testée par `CrossTuneTests/QueueModelTests.swift`. `PlayerController` la
+joue : fin d'un titre → le suivant ; 20 s avant la fin, adresse et piste du suivant préparées
+(« Suivant prêt à l'avance ») ; 3 titres restants ou moins → page suivante de la radio.
+`QueueView.swift` : l'écran de la file (bouton ≡ du lecteur plein écran). Arguments Debug :
+`-chainTracks 3` (saute à 25 s de la fin de 3 titres de suite ; le journal donne « Enchaînement n°…
+joue X ms après la fin du précédent »), `-openQueue YES`, `-skipToQueueIndex 47`.
 
 **Tests à faire sur l'iPhone (étape 7)**, journal ouvert dans Console.app (catégories `Player`
 et `System`) :
@@ -289,6 +298,15 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
 - [ ] Débranchement des écouteurs ou coupure du Bluetooth : pause, pas de son sur le haut-parleur.
 - [ ] Déplacement dans la chanson en 4G, loin de ce qui est chargé : la lecture reprend à la
   nouvelle position.
+- [ ] (Étape 8) Écran verrouillé, en 4G : laisser finir un titre ; le suivant démarre seul, sans
+  silence notable, et l'écran verrouillé montre son titre et sa pochette.
+- [ ] (Étape 8) Suivant / précédent depuis l'écran verrouillé, le Centre de contrôle et les
+  écouteurs (double et triple appui) ; « Précédent » après 3 s revient au début du titre.
+- [ ] (Étape 8) Écran de la file : glisser une ligne vers la gauche la retire ; « Modifier » puis
+  les poignées réordonnent (aussi : appui long puis déplacer) ; l'ordre est respecté à l'enchaînement.
+- [ ] (Étape 8) Appui long sur un résultat : « Lire ensuite » et « Ajouter à la file ».
+- [ ] (Étape 8) Laisser jouer la radio longtemps écran verrouillé (≥ 1 h) : elle charge sa page
+  suivante sans s'arrêter.
 
 ## Installer sur mon iPhone
 
@@ -407,3 +425,18 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   fait) : l'arrière-plan réel, l'écran verrouillé et les interruptions restent à tester sur
   l'iPhone (liste plus haut). Pas de capture d'écran verrouillé (pas de contrôle de l'ordinateur) ;
   interruptions, sortie perdue et expiration simulées non lancées.
+- **Étape 8** (29 nov. 2026) : `shared` expose `radio(videoId)` et `radioMore(continuation)`
+  (`Radio.kt`, `YouTube.next` comme `YouTubeQueue` d'InterTune : la chanson, puis l'automix
+  RDAMVM qu'elle annonce, puis les pages suivantes) ; mêmes `SearchResultItem` que la recherche,
+  sans la chanson de départ ni doublon. 5 tests communs sur 3 réponses `next` enregistrées (sans
+  visitorData ni suivi, 12 titres par page), verts sur la JVM et le simulateur. App : `QueueModel`
+  (lire maintenant, lire ensuite, ajouter avant la radio, retirer, réordonner, vider, précédent à
+  3 s), 18 tests Swift Testing (nouvelle cible `CrossTuneTests`) ; toucher un résultat = nouvelle
+  file + radio ; menu contextuel « Lire ensuite » / « Ajouter à la file » ; boutons et commandes
+  système suivant/précédent ; écran de la file ; `MPNowPlayingInfoCenter` à chaque titre (avec
+  place dans la file). Simulateur : 3 enchaînements (4 titres) en **48, 49 et 33 ms**, adresse du
+  suivant prête 18 à 19,5 s avant la fin ; radio 50 titres, page suivante +21 (doublons écartés).
+  Problèmes : Swift 6 refuse d'envoyer `RadioContinuation` (classe Kotlin) hors du fil principal,
+  réglé par `@unchecked Sendable` (objet immuable) ; `EditButton` s'affichait « Edit » (l'app ne
+  déclare pas de langue), remplacé par un bouton « Modifier ». Glisser et réordonner au doigt non
+  vérifiables avec `simctl` : dans les tests iPhone. Capture : `docs/captures/etape-8.png`.

@@ -12,8 +12,14 @@ import Shared
 /// SwiftUI : l'écran de recherche lance les chansons, le mini-lecteur et le lecteur plein écran
 /// affichent l'état et envoient les commandes.
 ///
-/// Le chemin d'une chanson : `play(_:)` demande au code Kotlin l'adresse audio (`streamUrl`), en
+/// Le chemin d'une chanson : `load(_:)` demande au code Kotlin l'adresse audio (`streamUrl`), en
 /// fait un `AVURLAsset` avec les en-têtes HTTP du client YouTube, puis le donne à `AVPlayer`.
+///
+/// Les titres viennent de la file d'attente (`queue`, QueueModel.swift) : à la fin d'un titre, le
+/// suivant démarre. Pour qu'il démarre sans silence, son adresse est demandée et sa piste préparée
+/// une vingtaine de secondes avant la fin du titre en cours (`prepareNextIfNeeded`). Ça compte
+/// aussi en arrière-plan : iOS laisse tourner l'app tant qu'elle joue du son, mais pourrait la
+/// suspendre pendant une longue attente réseau entre deux titres.
 @MainActor
 @Observable
 final class PlayerController {
@@ -32,6 +38,9 @@ final class PlayerController {
 
     /// La chanson en cours (affichée par le mini-lecteur), ou nil.
     private(set) var current: SearchResultItem?
+    /// La file d'attente et la radio. Les vues la lisent ; ses changements passent par les
+    /// commandes de file plus bas, qui tiennent aussi l'écran verrouillé à jour.
+    let queue = QueueModel()
     private(set) var status: Status = .idle {
         // L'écran verrouillé suit chaque passage en lecture, pause, fin…
         didSet { if status != oldValue { updateNowPlaying() } }
@@ -78,6 +87,22 @@ final class PlayerController {
     /// L'écran verrouillé, le Centre de contrôle et les interruptions (SystemMediaControls.swift).
     @ObservationIgnored private var system: SystemMediaControls?
 
+    /// Le titre suivant, préparé à l'avance : la place de la file qu'il occupe, son adresse et sa
+    /// piste. Utilisé seulement si c'est encore lui qui suit quand le titre en cours finit (la file
+    /// a pu être réordonnée entre-temps).
+    @ObservationIgnored private var prepared: (entryID: UUID, stream: AudioStream, asset: AVURLAsset)?
+    /// La place pour laquelle une préparation est en cours ou faite, pour ne la lancer qu'une fois.
+    @ObservationIgnored private var preparingEntryID: UUID?
+    @ObservationIgnored private var prepareTask: Task<Void, Never>?
+    /// À combien de secondes de la fin on prépare le titre suivant.
+    static let prepareNextBeforeEnd: Double = 20
+    /// L'heure de la fin du titre précédent, pendant l'enchaînement vers le suivant : sert à
+    /// journaliser le temps de silence entre les deux.
+    @ObservationIgnored private var transitionStartedAt: Date?
+    /// Le nombre d'enchaînements automatiques, pour les suivre dans le journal.
+    @ObservationIgnored private var transitionCount = 0
+    @ObservationIgnored private var radioTask: Task<Void, Never>?
+
     /// Le journal de l'app (visible dans Console.app ou avec `log stream`, voir CLAUDE.md).
     /// Niveau `.notice` (et `.error`) plutôt que `.info` : iOS garde ces messages un moment sur
     /// l'iPhone, on peut donc les récupérer après coup ; les `.info` ne sont gardés que si
@@ -90,10 +115,178 @@ final class PlayerController {
         system = SystemMediaControls(player: self)
     }
 
+    // MARK: - File d'attente
+
+    /// Toucher un résultat de recherche : une nouvelle file avec ce titre, suivi de sa radio.
+    func playFromSearch(_ item: SearchResultItem) {
+        clearPrepared()
+        queue.start(with: item)
+        load(item)
+        startRadio(for: item)
+    }
+
+    /// « Lire ensuite » (appui long sur un résultat). Si rien ne joue, le titre est lancé.
+    func playNext(_ item: SearchResultItem) {
+        let wasEmpty = queue.current == nil
+        let entry = queue.playNext(item)
+        log.notice("File : « \(item.title, privacy: .public) » à lire ensuite")
+        if wasEmpty { load(entry) } else { queueChanged() }
+    }
+
+    /// « Ajouter à la file » (appui long sur un résultat). Si rien ne joue, le titre est lancé.
+    func addToQueue(_ item: SearchResultItem) {
+        let wasEmpty = queue.current == nil
+        let entry = queue.append(item)
+        log.notice("File : « \(item.title, privacy: .public) » ajouté")
+        if wasEmpty { load(entry) } else { queueChanged() }
+    }
+
+    /// Bouton « Suivant » (app, écran verrouillé, écouteurs).
+    func next() {
+        guard let entry = queue.advance() else { return }
+        log.notice("Suivant : « \(entry.item.title, privacy: .public) »")
+        load(entry)
+    }
+
+    /// Bouton « Précédent » : au début du titre si on a dépassé 3 s, sinon au titre précédent.
+    func previous() {
+        let now = status == .ended ? duration : position
+        switch queue.previous(position: now) {
+        case .restart:
+            log.notice("Précédent : retour au début (position \(now, format: .fixed(precision: 1)) s)")
+            if case .failed = status { reload(from: 0) } else { seek(to: 0) }
+        case .play(let entry):
+            log.notice("Précédent : « \(entry.item.title, privacy: .public) »")
+            load(entry)
+        }
+    }
+
+    /// Toucher une ligne de l'écran de la file.
+    func jump(to entry: QueueEntry) {
+        guard entry != queue.current, let entry = queue.jump(to: entry) else { return }
+        log.notice("File : saut à « \(entry.item.title, privacy: .public) »")
+        load(entry)
+    }
+
+    func moveInQueue(fromOffsets source: IndexSet, toOffset destination: Int) {
+        queue.move(fromOffsets: source, toOffset: destination)
+        queueChanged()
+    }
+
+    func removeFromQueue(atOffsets offsets: IndexSet) {
+        queue.remove(atOffsets: offsets)
+        queueChanged()
+    }
+
+    /// « Vider la file » : ne garde que le titre en cours.
+    func clearQueue() {
+        radioTask?.cancel()
+        queue.clear()
+        queueChanged()
+    }
+
+    /// Après un changement de la file : l'écran verrouillé (bouton « suivant » actif ou non), la
+    /// radio, et la préparation du suivant, refaite si le suivant a changé.
+    private func queueChanged() {
+        if let preparingEntryID, preparingEntryID != queue.nextEntry?.id { clearPrepared() }
+        updateNowPlaying()
+        refillRadioIfNeeded()
+        prepareNextIfNeeded()
+    }
+
+    private func load(_ entry: QueueEntry) {
+        load(entry.item)
+    }
+
+    private func startRadio(for item: SearchResultItem) {
+        radioTask?.cancel()
+        radioTask = Task {
+            do {
+                let added = try await queue.startRadio(for: item)
+                log.notice("Radio de « \(item.title, privacy: .public) » : \(added) titres ajoutés")
+                radioArrived()
+            } catch is CancellationError {
+                // Une autre radio a été lancée.
+            } catch {
+                log.error("Radio : \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// Quand il ne reste que quelques titres, demande la page suivante de la radio.
+    private func refillRadioIfNeeded() {
+        guard queue.needsMoreRadio else { return }
+        radioTask = Task {
+            do {
+                let added = try await queue.loadMoreRadioIfNeeded()
+                log.notice("Radio : page suivante, \(added) titres ajoutés (\(self.queue.entries.count) dans la file)")
+                radioArrived()
+            } catch is CancellationError {
+                // La file a été vidée.
+            } catch {
+                log.error("Radio, page suivante : \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// Des titres viennent d'arriver : si la file était finie en les attendant, on continue.
+    private func radioArrived() {
+        updateNowPlaying()
+        if status == .ended, queue.hasNext {
+            log.notice("La radio a rempli la file après la fin : on continue")
+            next()
+        } else {
+            prepareNextIfNeeded()
+        }
+    }
+
+    // MARK: - Titre suivant préparé à l'avance
+
+    /// Vers 20 s avant la fin, demande l'adresse du titre suivant et prépare sa piste (AVFoundation
+    /// lit son en-tête : durée, pistes). Au passage, `streamUrl` la garde en cache côté Kotlin.
+    private func prepareNextIfNeeded() {
+        guard status == .playing, duration > 0, duration - position <= Self.prepareNextBeforeEnd,
+              let next = queue.nextEntry, preparingEntryID != next.id else { return }
+        clearPrepared()
+        preparingEntryID = next.id
+        let remaining = duration - position
+        let started = Date()
+        log.notice("Préparation du suivant « \(next.item.title, privacy: .public) », \(remaining, format: .fixed(precision: 1)) s avant la fin")
+        prepareTask = Task {
+            do {
+                let stream = try await streamUrl(videoId: next.item.videoId)
+                guard let url = URL(string: stream.url) else { return }
+                let asset = Self.makeAsset(url, stream)
+                // Lit l'en-tête du fichier maintenant, pour ne pas le faire au moment d'enchaîner.
+                _ = try await asset.load(.isPlayable, .duration)
+                try Task.checkCancellation()
+                guard preparingEntryID == next.id else { return }
+                prepared = (next.id, stream, asset)
+                let elapsed = Date().timeIntervalSince(started) * 1000
+                let left = max(0, duration - position)
+                log.notice("Suivant prêt à l'avance : « \(next.item.title, privacy: .public) » (\(stream.clientName, privacy: .public)), adresse et piste en \(elapsed, format: .fixed(precision: 0)) ms, \(left, format: .fixed(precision: 1)) s avant la fin")
+            } catch is CancellationError {
+                // Le suivant a changé entre-temps.
+            } catch {
+                // Pas grave : l'adresse sera redemandée au moment d'enchaîner.
+                log.error("Préparation du suivant : \(error.localizedDescription, privacy: .public)")
+                if preparingEntryID == next.id { preparingEntryID = nil }
+            }
+        }
+    }
+
+    private func clearPrepared() {
+        prepareTask?.cancel()
+        prepareTask = nil
+        prepared = nil
+        preparingEntryID = nil
+    }
+
     // MARK: - Commandes
 
-    /// Lance la chanson `item`, depuis le début ou depuis `start` secondes.
-    func play(_ item: SearchResultItem, from start: Double = 0) {
+    /// Lance la chanson `item`, depuis le début ou depuis `start` secondes. C'est la file qui dit
+    /// quel titre jouer : `item` est son titre en cours.
+    private func load(_ item: SearchResultItem, from start: Double = 0) {
         loadTask?.cancel()
         detachItem()
         current = item
@@ -108,6 +301,17 @@ final class PlayerController {
         status = .loading
         updateNowPlaying()
         log.notice("Chargement de \(item.videoId, privacy: .public) « \(item.title, privacy: .public) » à \(start, format: .fixed(precision: 1)) s")
+        refillRadioIfNeeded()
+
+        // Le titre a été préparé à l'avance : on le donne à AVPlayer tout de suite, sans attendre
+        // (ni réseau, ni passage par une Task). C'est le cas normal d'un enchaînement.
+        if start == 0, let ready = prepared, ready.entryID == queue.current?.id {
+            prepared = nil
+            preparingEntryID = nil
+            log.notice("Adresse et piste déjà prêtes (préparées à l'avance)")
+            self.start(ready.stream, for: item, asset: ready.asset)
+            return
+        }
 
         isFetchingStream = true
         loadTask = Task {
@@ -123,6 +327,12 @@ final class PlayerController {
                 fail("Impossible d'obtenir le flux : \(error.localizedDescription)")
             }
         }
+    }
+
+    /// Relance le titre en cours à `start` secondes (reprise après échec ou expiration).
+    private func reload(from start: Double) {
+        guard let current else { return }
+        load(current, from: start)
     }
 
     /// Lecture ↔ pause (bouton de l'app, bouton des écouteurs).
@@ -146,14 +356,14 @@ final class PlayerController {
             intendsToPlay = true
             if player.currentItem == nil {
                 // Pause pendant la recherche de l'adresse : `start` lancera la lecture à l'arrivée.
-                if isFetchingStream { status = .loading } else { play(current, from: position) }
+                if isFetchingStream { status = .loading } else { reload(from: position) }
             } else if let expires = streamExpiresAt, Date() >= expires.addingTimeInterval(-60) {
                 // Après une longue pause, l'adresse a expiré : AVPlayer échouerait dès qu'il lui
                 // faudrait un morceau qu'il n'a plus en mémoire. On en redemande une, et on repart
                 // de la même position.
                 log.notice("Adresse expirée pendant la pause : nouvelle adresse, reprise à \(self.position, format: .fixed(precision: 1)) s")
                 forgetStreamUrl(videoId: current.videoId)
-                play(current, from: position)
+                reload(from: position)
             } else {
                 activateAudioSession()
                 player.play()
@@ -162,7 +372,7 @@ final class PlayerController {
             // `seek` relance la lecture quand la chanson était finie.
             seek(to: 0)
         case .failed:
-            play(current, from: position)
+            reload(from: position)
         case .idle, .playing, .loading:
             break
         }
@@ -287,8 +497,16 @@ final class PlayerController {
 
     // MARK: - Chargement
 
-    /// Donne l'adresse obtenue par Kotlin à AVPlayer.
-    private func start(_ stream: AudioStream, for item: SearchResultItem) {
+    /// Les en-têtes HTTP (le User-Agent du client YouTube) passent par l'option
+    /// « AVURLAssetHTTPHeaderFieldsKey ». Elle existe depuis iOS 7 mais Apple ne la documente
+    /// pas (pas de constante publique, d'où la chaîne écrite en toutes lettres). Elle suffit :
+    /// pas besoin d'AVAssetResourceLoaderDelegate (voir docs/reference-youtube/lecture-ios.md).
+    private static func makeAsset(_ url: URL, _ stream: AudioStream) -> AVURLAsset {
+        AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
+    }
+
+    /// Donne l'adresse obtenue par Kotlin à AVPlayer, avec sa piste si elle a été préparée à l'avance.
+    private func start(_ stream: AudioStream, for item: SearchResultItem, asset ready: AVURLAsset? = nil) {
         guard let url = URL(string: stream.url) else {
             fail("Adresse invalide")
             return
@@ -307,11 +525,7 @@ final class PlayerController {
             \(stream.contentLength) octets, \(stream.durationMs) ms
             """)
 
-        // Les en-têtes HTTP (le User-Agent du client YouTube) passent par l'option
-        // « AVURLAssetHTTPHeaderFieldsKey ». Elle existe depuis iOS 7 mais Apple ne la documente
-        // pas (pas de constante publique, d'où la chaîne écrite en toutes lettres). Elle suffit :
-        // pas besoin d'AVAssetResourceLoaderDelegate (voir docs/reference-youtube/lecture-ios.md).
-        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": stream.headers])
+        let asset = ready ?? Self.makeAsset(url, stream)
         let playerItem = AVPlayerItem(asset: asset)
         // Les fichiers de YouTube sont des MP4 « fragmentés » qui écrivent la durée totale dans leur
         // en-tête (`mvhd`, `mdhd`) en plus des fragments. AVFoundation additionne les deux : il croit
@@ -374,7 +588,10 @@ final class PlayerController {
             item: current,
             duration: duration,
             position: now.isFinite ? min(max(0, now), duration) : position,
-            isPlaying: status == .playing
+            isPlaying: status == .playing,
+            hasNext: queue.hasNext,
+            queueIndex: queue.currentIndex ?? 0,
+            queueCount: queue.entries.count
         )
     }
 
@@ -470,6 +687,7 @@ final class PlayerController {
     private func timeChanged(_ seconds: Double) {
         guard seconds.isFinite, current != nil, !isScrubbing, !isSeeking, pendingSeek == nil, status != .ended else { return }
         position = seconds
+        prepareNextIfNeeded()
         // Une ligne de journal toutes les 5 secondes : de quoi vérifier que la lecture avance.
         let second = Int(seconds)
         if status == .playing, second % 5 == 0, second != lastLoggedSecond {
@@ -487,6 +705,11 @@ final class PlayerController {
         switch value {
         case .playing:
             status = .playing
+            if let since = transitionStartedAt {
+                transitionStartedAt = nil
+                let gap = Date().timeIntervalSince(since) * 1000
+                log.notice("Enchaînement n°\(self.transitionCount) : « \(self.current?.title ?? "?", privacy: .public) » joue \(gap, format: .fixed(precision: 0)) ms après la fin du précédent")
+            }
         case .waitingToPlayAtSpecifiedRate:
             if case .failed = status { return }
             status = .loading
@@ -540,6 +763,15 @@ final class PlayerController {
 
     private func playedToEnd() {
         log.notice("Fin de lecture à \(self.position, format: .fixed(precision: 1)) s")
+        // Le titre suivant de la file démarre aussitôt.
+        if let next = queue.advance() {
+            transitionCount += 1
+            transitionStartedAt = Date()
+            log.notice("Enchaînement n°\(self.transitionCount) vers « \(next.item.title, privacy: .public) » (préparé à l'avance : \(self.prepared?.entryID == next.id))")
+            load(next)
+            return
+        }
+        log.notice("Fin de la file")
         position = duration
         intendsToPlay = false
         status = .ended

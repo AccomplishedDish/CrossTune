@@ -89,12 +89,21 @@ struct SearchView: View {
             }
         case .results(let items):
             List(items, id: \.videoId) { item in
-                // Toucher une chanson la lance.
-                Button { player.play(item) } label: {
+                // Toucher une chanson la lance, suivie de sa radio (une nouvelle file).
+                Button { player.playFromSearch(item) } label: {
                     SearchResultRow(item: item)
                 }
                 // Sans ce style, tout le texte du bouton serait coloré comme un lien.
                 .buttonStyle(.plain)
+                // Appui long : le menu contextuel, pour ajouter la chanson à la file en cours.
+                .contextMenu {
+                    Button("Lire ensuite", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                        player.playNext(item)
+                    }
+                    Button("Ajouter à la file", systemImage: "text.line.last.and.arrowtriangle.forward") {
+                        player.addToQueue(item)
+                    }
+                }
             }
             .listStyle(.plain)
         }
@@ -121,7 +130,13 @@ struct SearchView: View {
     /// - `-simulateInterruption "10:6"` : 10 s après le lancement, envoie une fausse interruption
     ///   (comme un appel), terminée 6 s plus tard avec « reprise proposée » ;
     /// - `-simulateRouteLoss 10` : 10 s après le lancement, fait comme si les écouteurs étaient débranchés ;
-    /// - `-pauseFor "10:30"` : 10 s après le lancement, pause de 30 s puis reprise.
+    /// - `-pauseFor "10:30"` : 10 s après le lancement, pause de 30 s puis reprise ;
+    /// - `-chainTracks 3` (étape 8) : pour chacun des 3 premiers titres de la file, une fois la
+    ///   lecture partie, saute à 25 s de la fin ; le titre suivant (préparé vers 20 s avant la fin)
+    ///   doit démarrer seul. Le journal dit « Suivant prêt à l'avance » puis « Enchaînement n°… » ;
+    /// - `-openQueue YES` : ouvre l'écran de la file dans le lecteur plein écran ;
+    /// - `-skipToQueueIndex 47` : une fois la radio arrivée, saute au titre n°47 de la file ; s'il
+    ///   reste alors 3 titres ou moins, la page suivante de la radio doit être demandée.
     /// Les trois derniers ne sont que des notifications imitées : ils vérifient la réaction de
     /// l'app, pas celle d'iOS (voir CLAUDE.md, tests sur l'iPhone).
     private func runDebugScenarioIfAsked() async {
@@ -134,13 +149,25 @@ struct SearchView: View {
         // Attend les résultats (20 s au plus), en regardant toutes les 200 ms.
         for _ in 0..<100 {
             if case .results(let items) = model.state, let first = items.first {
-                player.play(first)
+                player.playFromSearch(first)
                 break
             }
             try? await Task.sleep(for: .milliseconds(200))
         }
         if defaults.bool(forKey: "openNowPlaying") { showsNowPlaying = true }
         await simulateSystemEventsIfAsked(defaults)
+        let skipTo = defaults.integer(forKey: "skipToQueueIndex")
+        if skipTo > 0 {
+            for _ in 0..<100 where player.queue.entries.count <= skipTo {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            if skipTo < player.queue.entries.count { player.jump(to: player.queue.entries[skipTo]) }
+        }
+        let chain = defaults.integer(forKey: "chainTracks")
+        if chain > 0 {
+            await chainTracks(chain)
+            return
+        }
         if let script = defaults.string(forKey: "seekScript") {
             for step in script.split(separator: " ") {
                 let parts = step.split(separator: ":").compactMap { Double($0) }
@@ -163,6 +190,26 @@ struct SearchView: View {
 
 #if DEBUG
 extension SearchView {
+    /// Voir `runDebugScenarioIfAsked` (`-chainTracks`).
+    fileprivate func chainTracks(_ count: Int) async {
+        for _ in 0..<count {
+            // Attend que le titre en cours joue depuis 2 s (60 s au plus).
+            let entry = player.queue.current
+            for _ in 0..<300 {
+                if player.status == .playing, player.position >= 2, player.duration > 30 { break }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            guard player.status == .playing else { return }
+            player.seek(to: player.duration - 25)
+            // Attend que la file passe au titre suivant (40 s au plus).
+            var waited = 0
+            while player.queue.current == entry, waited < 200 {
+                try? await Task.sleep(for: .milliseconds(200))
+                waited += 1
+            }
+        }
+    }
+
     /// Voir `runDebugScenarioIfAsked`.
     fileprivate func simulateSystemEventsIfAsked(_ defaults: UserDefaults) async {
         let session = AVAudioSession.sharedInstance()

@@ -62,6 +62,8 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
     /// La position sous le doigt pendant qu'on fait glisser la barre.
     @State private var scrubPosition: Double = 0
+    /// L'écran de la file d'attente, ouvert par le bouton en haut à droite.
+    @State private var showsQueue = false
 
     var body: some View {
         VStack(spacing: 24) {
@@ -72,6 +74,10 @@ struct NowPlayingView: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button("File d'attente", systemImage: "list.bullet") { showsQueue = true }
+                    .labelStyle(.iconOnly)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
 
             if let item = player.current {
@@ -91,7 +97,11 @@ struct NowPlayingView: View {
 
                 progress
 
-                PlayPauseButton(size: 56)
+                HStack(spacing: 36) {
+                    TrackSkipButton(direction: .previous, size: 30)
+                    PlayPauseButton(size: 56)
+                    TrackSkipButton(direction: .next, size: 30)
+                }
 
                 statusLine
             }
@@ -99,6 +109,13 @@ struct NowPlayingView: View {
         }
         .padding(.horizontal, 28)
         .padding(.top, 16)
+        .sheet(isPresented: $showsQueue) { QueueView() }
+        #if DEBUG
+        .task {
+            // `-openQueue YES` : ouvre la file (vérifications et captures, voir SearchView).
+            if UserDefaults.standard.bool(forKey: "openQueue") { showsQueue = true }
+        }
+        #endif
     }
 
     /// La barre de progression et les durées écoulée / restante.
@@ -196,6 +213,33 @@ struct PlayPauseButton: View {
         case .failed: "Réessayer"
         default: "Lecture"
         }
+    }
+}
+
+/// « Précédent » ou « Suivant », partagé par le lecteur plein écran. « Suivant » est grisé en
+/// fin de file ; « Précédent » revient au début du titre après 3 s (voir `PlayerController.previous`).
+struct TrackSkipButton: View {
+    enum Direction { case previous, next }
+
+    @Environment(PlayerController.self) private var player
+    let direction: Direction
+    let size: CGFloat
+
+    var body: some View {
+        Button {
+            switch direction {
+            case .previous: player.previous()
+            case .next: player.next()
+            }
+        } label: {
+            Image(systemName: direction == .next ? "forward.fill" : "backward.fill")
+                .font(.system(size: size))
+                .frame(width: size * 1.6, height: size * 1.6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(direction == .next ? !player.queue.hasNext : player.current == nil)
+        .accessibilityLabel(direction == .next ? "Suivant" : "Précédent")
     }
 }
 

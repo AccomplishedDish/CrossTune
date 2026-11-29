@@ -42,8 +42,16 @@ final class SystemMediaControls {
 
     /// Met à jour l'écran verrouillé et le Centre de contrôle. `duration` est la vraie durée, celle
     /// de YouTube (pas celle d'AVFoundation, doublée : voir docs/reference-youtube/lecture-ios.md).
-    func update(item: SearchResultItem?, duration: Double, position: Double, isPlaying: Bool) {
+    /// `hasNext` active le bouton « suivant » ; `queueIndex` et `queueCount` disent au système la
+    /// place du titre dans la file (« 3 sur 25 », affiché par certains appareils, comme CarPlay).
+    func update(
+        item: SearchResultItem?, duration: Double, position: Double, isPlaying: Bool,
+        hasNext: Bool = false, queueIndex: Int = 0, queueCount: Int = 0
+    ) {
         let center = MPNowPlayingInfoCenter.default()
+        let commands = MPRemoteCommandCenter.shared()
+        commands.nextTrackCommand.isEnabled = item != nil && hasNext
+        commands.previousTrackCommand.isEnabled = item != nil
         guard let item else {
             center.nowPlayingInfo = nil
             return
@@ -56,6 +64,8 @@ final class SystemMediaControls {
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            MPNowPlayingInfoPropertyPlaybackQueueIndex: queueIndex,
+            MPNowPlayingInfoPropertyPlaybackQueueCount: queueCount,
         ]
         if !item.albumName.isEmpty { info[MPMediaItemPropertyAlbumTitle] = item.albumName }
         let artworkURL = item.thumbnailUrl(size: 720)
@@ -68,7 +78,8 @@ final class SystemMediaControls {
         log.notice("""
             Écran verrouillé : « \(item.title, privacy: .public) », \(item.artistsText, privacy: .public), \
             durée \(duration, format: .fixed(precision: 1)) s, position \(position, format: .fixed(precision: 1)) s, \
-            vitesse \(isPlaying ? 1 : 0), pochette \(info[MPMediaItemPropertyArtwork] == nil ? "en attente" : "oui", privacy: .public)
+            vitesse \(isPlaying ? 1 : 0), titre \(queueIndex + 1) sur \(queueCount), \
+            suivant \(hasNext ? "actif" : "grisé", privacy: .public), pochette \(info[MPMediaItemPropertyArtwork] == nil ? "en attente" : "oui", privacy: .public)
             """)
     }
 
@@ -122,8 +133,15 @@ final class SystemMediaControls {
                 self?.handle("déplacement à \(Int(seconds)) s") { $0.seek(to: seconds) } ?? .commandFailed
             }
         }
-        // Suivant et précédent : branchés à l'étape 8 (file d'attente). Désactivés, leurs boutons
-        // apparaissent grisés au lieu de ne rien faire.
+        // Suivant et précédent (étape 8) : la file d'attente. « Suivant » est grisé en fin de file
+        // (voir `update`). Les écouteurs filaires et les AirPods les envoient aussi (double et
+        // triple appui).
+        commands.nextTrackCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.handle("suivant") { $0.next() } ?? .commandFailed }
+        }
+        commands.previousTrackCommand.addTarget { [weak self] _ in
+            MainActor.assumeIsolated { self?.handle("précédent") { $0.previous() } ?? .commandFailed }
+        }
         commands.nextTrackCommand.isEnabled = false
         commands.previousTrackCommand.isEnabled = false
         // Pas d'avance/recul de 15 s (sinon iOS les afficherait à la place de suivant/précédent).

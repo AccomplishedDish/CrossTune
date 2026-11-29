@@ -71,7 +71,7 @@ suspend fun searchSuggestions(query: String): List<String> =
  * Swift. Une erreur qui n'est pas une Exception (une Error de la JVM, par exemple) est enveloppée,
  * car @Throws(Exception::class) ne laisse passer que les Exception.
  */
-private fun rethrow(error: Throwable): Nothing =
+internal fun rethrow(error: Throwable): Nothing =
     throw (error as? Exception) ?: IllegalStateException(error.message, error)
 
 /** La traduction d'un SongItem d'innertube en SearchResultItem. `internal` : visible des tests. */

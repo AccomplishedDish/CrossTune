@@ -82,9 +82,36 @@ targets:
         # MARKETING_VERSION et CURRENT_PROJECT_VERSION (plus haut).
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+    # Le schéma « CrossTune » : compiler l'app, et lancer ses tests avec « xcodebuild test ».
+    scheme:
+      testTargets:
+        - CrossTuneTests
     preBuildScripts:
       - name: Compiler le code Kotlin
         script: '"$SRCROOT/scripts/compile-kotlin.sh"'
         # Toujours lancer le script : c'est Gradle qui sait si le code Kotlin a changé, et il ne
         # recompile rien quand tout est à jour.
         basedOnDependencyAnalysis: false
+
+  # Les tests unitaires Swift (étape 8) : la file d'attente (QueueModel). Ils tournent *dans* l'app
+  # (« test host ») : le code Kotlin (Shared) y est déjà lié, les tests s'en servent tels quels.
+  #
+  #     xcodebuild test -scheme CrossTune -destination 'platform=iOS Simulator,name=iPhone 17'
+  CrossTuneTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: CrossTuneTests
+    dependencies:
+      - target: CrossTune
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.accomplished.crosstune.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        # Pour « import Shared » : le même dossier que l'app (le framework n'est pas lié une seconde
+        # fois, ses symboles viennent de l'app hôte).
+        FRAMEWORK_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
