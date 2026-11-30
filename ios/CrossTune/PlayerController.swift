@@ -129,9 +129,9 @@ final class PlayerController {
     /// Toucher un résultat de recherche : une nouvelle file avec ce titre, suivi de sa radio.
     func playFromSearch(_ item: SearchResultItem) {
         clearPrepared()
-        queue.start(with: item)
+        let entry = queue.start(with: item)
+        startRadio(for: entry)
         load(item)
-        startRadio(for: item)
     }
 
     /// « Lire ensuite » (appui long sur un résultat). Si rien ne joue, le titre est lancé.
@@ -210,11 +210,13 @@ final class PlayerController {
         load(entry.item)
     }
 
-    private func startRadio(for item: SearchResultItem) {
+    private func startRadio(for entry: QueueEntry) {
+        let item = entry.item
         radioTask?.cancel()
+        queue.willStartRadio(seed: entry.id)
         radioTask = Task {
             do {
-                let added = try await queue.startRadio(for: item)
+                let added = try await queue.startRadio(for: item, seed: entry.id)
                 log.notice("Radio de « \(item.title, privacy: .public) » : \(added) titres ajoutés")
                 radioArrived()
             } catch is CancellationError {
@@ -225,8 +227,16 @@ final class PlayerController {
         }
     }
 
-    /// Quand il ne reste que quelques titres, demande la page suivante de la radio.
+    /// Quand il ne reste que quelques titres, demande la page suivante de la radio. Quand le
+    /// titre en cours est le dernier et qu'aucune radio ne peut plus en ajouter (file faite à la
+    /// main, file vidée, radio arrivée au bout), lance la radio de ce titre : la lecture continue
+    /// après lui, comme dans InterTune.
     private func refillRadioIfNeeded() {
+        if queue.needsRadioForCurrent, let entry = queue.current {
+            log.notice("Dernier titre de la file : radio de « \(entry.item.title, privacy: .public) »")
+            startRadio(for: entry)
+            return
+        }
         guard queue.needsMoreRadio else { return }
         radioTask = Task {
             do {
@@ -951,7 +961,9 @@ final class PlayerController {
         case .playing:
             status = .playing
             skipMark(.playing)
-            // Le titre joue : on peut maintenant préparer les suivants sans lui disputer le réseau.
+            // Le titre joue : on peut maintenant préparer les suivants sans lui disputer le réseau,
+            // et, si c'est le dernier, lancer sa radio pour enchaîner sans silence.
+            refillRadioIfNeeded()
             prepareUpcoming()
             if let since = transitionStartedAt {
                 transitionStartedAt = nil
@@ -1021,9 +1033,12 @@ final class PlayerController {
             load(next)
             return
         }
-        log.notice("Fin de la file")
         position = duration
         intendsToPlay = false
         status = .ended
+        // Dernier filet : si aucune radio n'est en route, on lance celle de ce titre ;
+        // `radioArrived` reprend la lecture dès qu'elle a ajouté des titres.
+        refillRadioIfNeeded()
+        log.notice("Fin de la file (radio en route : \(self.queue.isLoadingRadio))")
     }
 }

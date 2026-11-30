@@ -59,6 +59,8 @@ final class QueueModel {
     private(set) var hasRadio = false
     /// Vrai pendant qu'on demande une page de radio.
     private(set) var isLoadingRadio = false
+    /// La place de la file dont la radio en cours est partie (nil : radio lancée sans place).
+    @ObservationIgnored private(set) var radioSeedID: UUID?
     /// Change à chaque nouvelle radio : la réponse d'une ancienne radio, arrivée en retard, est jetée.
     @ObservationIgnored private var radioGeneration = 0
 
@@ -212,9 +214,10 @@ final class QueueModel {
     /// Lance la radio de `item` : ses titres s'ajoutent à la fin de la file. Renvoie le nombre de
     /// titres ajoutés (0 si une autre radio l'a remplacée entre-temps).
     @discardableResult
-    func startRadio(for item: SearchResultItem) async throws -> Int {
+    func startRadio(for item: SearchResultItem, seed: UUID? = nil) async throws -> Int {
         stopRadio()
         hasRadio = true
+        radioSeedID = seed
         let generation = radioGeneration
         return try await loadRadio(generation) { try await self.fetchRadio(item.videoId) }
     }
@@ -231,6 +234,21 @@ final class QueueModel {
     /// existe, et aucune demande en cours.
     var needsMoreRadio: Bool {
         radioContinuation != nil && !isLoadingRadio && upcoming.count <= Self.radioRefillThreshold
+    }
+
+    /// Note tout de suite qu'une radio part de `seed` (avant que `startRadio`, lancé dans une
+    /// Task, ne commence) : `needsRadioForCurrent` ne doit pas en réclamer une deuxième.
+    func willStartRadio(seed: UUID) {
+        radioSeedID = seed
+        hasRadio = true
+    }
+
+    /// Vrai quand la file va s'arrêter faute de titres : rien après le titre en cours, et aucune
+    /// radio pour en ajouter (pas de page suivante, aucune demande en cours). Il faut alors lancer
+    /// la radio du titre en cours, sauf si elle en est déjà partie (elle n'a plus rien à donner).
+    var needsRadioForCurrent: Bool {
+        guard let current, upcoming.isEmpty, radioContinuation == nil, !isLoadingRadio else { return false }
+        return radioSeedID != current.id
     }
 
     private func loadRadio(_ generation: Int, _ fetch: () async throws -> RadioPage) async throws -> Int {

@@ -230,6 +230,33 @@ struct QueueModelTests {
         #expect(ids(queue) == ["a", "r1", "r2"])
     }
 
+    @Test func auDernierTitreSansRadioLaRadioDeCeTitreEstDemandee() async throws {
+        var asked: [String] = []
+        let queue = QueueModel(
+            fetchRadio: { id in
+                asked.append(id)
+                return RadioPage(items: [song("radio-de-\(id)")], continuation: nil)
+            },
+            fetchMoreRadio: { _ in RadioPage(items: [], continuation: nil) }
+        )
+        // Une file faite à la main, sans radio : rien après « b ».
+        let first = queue.start(with: song("a"))
+        queue.willStartRadio(seed: first.id)
+        queue.append(song("b"))
+        #expect(!queue.needsRadioForCurrent)
+        let last = try #require(queue.advance())
+        #expect(queue.needsRadioForCurrent)
+        // La radio du dernier titre joué remplit la file : la lecture peut continuer.
+        queue.willStartRadio(seed: last.id)
+        #expect(!queue.needsRadioForCurrent)
+        try await queue.startRadio(for: last.item, seed: last.id)
+        #expect(asked == ["b"])
+        #expect(queue.nextEntry?.item.videoId == "radio-de-b")
+        // Au bout de cette radio, c'est la radio du nouveau dernier titre qui sera demandée.
+        _ = queue.advance()
+        #expect(queue.needsRadioForCurrent)
+    }
+
     @Test func laRadioRemplitLaFinDeFileEtSArreteSansJetonDeSuite() async throws {
         var morePages = 0
         let queue = QueueModel(
