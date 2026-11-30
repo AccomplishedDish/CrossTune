@@ -210,3 +210,49 @@ player, une vérification et la lecture de l'en-tête (quelques Ko) ; un titre p
 
 À confirmer sur l'iPhone, en 4G : ces chiffres viennent du Wi-Fi du Mac, et le simulateur
 télécharge tout le fichier d'un coup.
+
+## Démarrage depuis la recherche et « Précédent » (mesures du 29 nov. 2026)
+
+Retour de l'iPhone : lancer un premier titre depuis la recherche prenait plusieurs secondes, et
+« Précédent » vers le titre d'avant aussi ; « Suivant » restait rapide. Mesuré au simulateur avec
+`-skipScript "prev next prev"` (le premier titre est maintenant mesuré, « Saut n°1 (Recherche…) »),
+recherches « daft punk », « justice », « air », « phoenix ».
+
+**La cause.** Deux choses disputaient le réseau au premier son :
+
+1. **La radio passait avant l'adresse du son** depuis dcb2c9dcb (la radio est lancée avant
+   `load`, pour noter tout de suite d'où elle part) : ses deux requêtes `next` partaient les
+   premières.
+2. **Les 3 titres suivants étaient préparés trop tôt** (défaut plus ancien) : au signal « lecture »
+   d'AVPlayer, qui, avec `playImmediately`, arrive *avant* que la piste soit prête. Six requêtes
+   player, trois vérifications et trois en-têtes de fichier partaient donc pendant que le titre
+   cherchait encore son début. Au simulateur, qui télécharge tout le fichier avant de jouer, le
+   premier son montait parfois à 3 s, et une fois à 8,6 s (débit observé tombé à 3 Mb/s).
+
+Et « Précédent » n'était jamais préparé : l'adresse venait du cache de Kotlin, mais AVFoundation
+relisait l'en-tête du fichier (0,3 à 1,3 s).
+
+`-seekDelay` ne sert pas ici : il ne retarde que la fin des déplacements, pas le chargement d'un
+titre. Le simulateur n'a pas de réglage de débit sans contrôle de l'ordinateur ; le test
+`PlayerStartupTests` prouve l'ordre des requêtes sans réseau.
+
+| Version | Premier titre (Recherche) | « Précédent » |
+|---|---|---|
+| Avant les 7 commits (5aeeeb86c) | 1 044, 1 842, 8 632 ms | 345, 366, 547, 880, 630, 479 ms |
+| 89cfff603 | 3 120, 711, 1 169 ms | 933, 1 345, 386, 538, 318, 292 ms |
+| Après | 872, 815, 712, 1 510 ms | 182 à 192 ms (8 mesures) |
+
+**Ce qui a changé** (`StartupGate.swift`, testé par `StartupTests.swift`) :
+
+1. Du chargement d'un titre à son **premier son** (ou à son échec), la radio et la préparation des
+   autres titres sont **mises de côté**, puis lancées dans l'ordre. Pendant le démarrage, seules
+   l'adresse du titre et ses paroles (une petite requête LRCLIB) passent. Filet : 5 s après
+   `readyToPlay` sans son, le travail part quand même ; en pause pendant le chargement, il part à
+   `readyToPlay`.
+2. Le **titre précédent reste prêt** : en quittant un titre, son adresse et sa piste rejoignent
+   les titres préparés ; s'il n'y est pas (après un saut dans la file), il est préparé comme les
+   3 suivants, en dernier. « Précédent » joue alors aussi vite que « Suivant » (~0,19 s).
+
+Le reste du premier titre (0,7 à 1,5 s au simulateur) est l'adresse (0,25 à 0,5 s : requête player
+et vérification) puis le fichier entier que le simulateur télécharge avant de jouer ; l'iPhone,
+lui, démarre dès les premiers octets. À confirmer sur l'iPhone, en 4G.

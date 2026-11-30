@@ -139,8 +139,9 @@ struct SearchView: View {
     /// - `-skipScript "next far near"` (mesure du saut de titre) : une fois la radio arrivée, pour
     ///   chaque mot, attend que le titre joue depuis 4 s puis : `next` touche « Suivant » ; `far`
     ///   saute au 5e titre plus loin dans la file (jamais préparé) ; `near` se place à 25 s de la
-    ///   fin, attend 7 s (le suivant se prépare) puis touche « Suivant ». Le journal donne
-    ///   « Saut n°… : premier son en … ms » ;
+    ///   fin, attend 7 s (le suivant se prépare) puis touche « Suivant » ; `prev` touche
+    ///   « Suivant » puis, 1 s après, « Précédent » (retour au titre d'avant). Le journal donne
+    ///   « Saut n°… : premier son en … ms », aussi pour le premier titre (« Recherche ») ;
     /// - `-openQueue YES` : ouvre l'écran de la file dans le lecteur plein écran ;
     /// - `-openLyrics YES` (étape 9) : montre les paroles dans le lecteur plein écran (avec
     ///   `-openNowPlaying YES`) ; le journal (catégorie `Lyrics`) donne les débuts des lignes puis
@@ -434,6 +435,15 @@ extension SearchView {
             }
             guard player.status == .playing else { return }
             switch word {
+            case "prev":
+                // « Suivant », puis « Précédent » dès que ce titre joue depuis 1 s (avant 3 s : on
+                // revient au titre d'avant, pas au début).
+                player.next()
+                for _ in 0..<50 {
+                    if player.status == .playing, player.position >= 1 { break }
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+                player.previous()
             case "far":
                 guard let index = player.queue.currentIndex, index + 5 < player.queue.entries.count else { return }
                 player.jump(to: player.queue.entries[index + 5])

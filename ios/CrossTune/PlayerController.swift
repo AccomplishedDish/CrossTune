@@ -40,10 +40,10 @@ final class PlayerController {
     private(set) var current: SearchResultItem?
     /// La file d'attente et la radio. Les vues la lisent ; ses changements passent par les
     /// commandes de file plus bas, qui tiennent aussi l'écran verrouillé à jour.
-    let queue = QueueModel()
+    let queue: QueueModel
     /// Les paroles du titre en cours et la ligne en cours (LyricsModel.swift), chargées dès le
     /// début de chaque titre.
-    let lyrics = LyricsModel()
+    let lyrics: LyricsModel
     private(set) var status: Status = .idle {
         // L'écran verrouillé suit chaque passage en lecture, pause, fin…
         didSet { if status != oldValue { updateNowPlaying() } }
@@ -108,6 +108,17 @@ final class PlayerController {
     /// Le nombre d'enchaînements automatiques, pour les suivre dans le journal.
     @ObservationIgnored private var transitionCount = 0
     @ObservationIgnored private var radioTask: Task<Void, Never>?
+    /// La radio et les préparations attendent que le titre en cours ait démarré (StartupGate.swift).
+    @ObservationIgnored private var gate = StartupGate()
+    /// L'adresse et la piste du titre en cours, par place de la file : quand on le quitte, elles
+    /// rejoignent les titres préparés, pour que « Précédent » y revienne sans rien recharger.
+    @ObservationIgnored private var currentTrack: (entryID: UUID, stream: AudioStream, asset: AVURLAsset)?
+    /// La position de départ du titre chargé (0, ou la position de reprise après un échec).
+    @ObservationIgnored private var loadStartPosition: Double = 0
+    /// La place de la file du titre qu'on charge ou qu'on joue.
+    @ObservationIgnored private var currentEntryID: UUID?
+    /// La fonction Kotlin `streamUrl` (shared/…/Stream.kt), remplaçable dans les tests.
+    @ObservationIgnored private let fetchStream: @MainActor (String) async throws -> AudioStream
 
     /// Le journal de l'app (visible dans Console.app ou avec `log stream`, voir CLAUDE.md).
     /// Niveau `.notice` (et `.error`) plutôt que `.info` : iOS garde ces messages un moment sur
@@ -123,7 +134,16 @@ final class PlayerController {
     /// L'observateur « la position a dépassé 0,05 s » de la piste en cours (premier son).
     @ObservationIgnored private var firstSoundObserver: Any?
 
-    init() {
+    /// `queue`, `lyrics` et `fetchStream` ne servent qu'aux tests (CrossTuneTests/PlayerStartupTests.swift) :
+    /// l'app garde la vraie file, les vraies paroles et la vraie fonction Kotlin.
+    init(
+        queue: QueueModel? = nil,
+        lyrics: LyricsModel? = nil,
+        fetchStream: @escaping @MainActor (String) async throws -> AudioStream = { try await streamUrl(videoId: $0) }
+    ) {
+        self.queue = queue ?? QueueModel()
+        self.lyrics = lyrics ?? LyricsModel()
+        self.fetchStream = fetchStream
         configureAudioSession()
         observePlayer()
         system = SystemMediaControls(player: self)
@@ -132,11 +152,19 @@ final class PlayerController {
     // MARK: - File d'attente
 
     /// Toucher un résultat de recherche : une nouvelle file avec ce titre, suivi de sa radio.
+    ///
+    /// La radio n'est demandée qu'une fois le titre démarré (`StartupGate`) : ses deux requêtes
+    /// `next` ne passent pas avant l'adresse du son. `willStartRadio` note tout de suite qu'elle est
+    /// due, pour que `needsRadioForCurrent` n'en réclame pas une seconde.
     func playFromSearch(_ item: SearchResultItem) {
         clearPrepared()
+        radioTask?.cancel()
+        gate.forgetWaiting()
         let entry = queue.start(with: item)
-        startRadio(for: entry)
-        load(item)
+        queue.willStartRadio(seed: entry.id)
+        beginSkip("Recherche", entry)
+        load(entry)
+        requestRadio(for: entry)
     }
 
     /// « Lire ensuite » (appui long sur un résultat). Si rien ne joue, le titre est lancé.
@@ -227,6 +255,34 @@ final class PlayerController {
         load(entry.item)
     }
 
+    /// Le titre a démarré (premier son), ou a échoué : le travail mis de côté pendant son démarrage part.
+    private func trackStarted() {
+        guard gate.isStarting else { return }
+        let work = gate.trackStarted()
+        if !work.isEmpty {
+            log.notice("Titre démarré : travail mis de côté lancé (\(work.count))")
+        }
+        for item in work {
+            switch item {
+            case .radio(let seed):
+                // La file a pu être remplacée entre-temps : seulement si la place existe encore.
+                if let entry = queue.entries.first(where: { $0.id == seed }) { startRadio(for: entry) }
+            case .refillRadio:
+                refillRadioIfNeeded()
+            case .prepare:
+                prepareUpcoming()
+            }
+        }
+        // La radio et le titre précédent ont pu changer la liste à préparer.
+        prepareUpcoming()
+    }
+
+    /// La radio de `entry`, tout de suite si aucun titre n'est en train de démarrer, sinon dès qu'il
+    /// a démarré.
+    private func requestRadio(for entry: QueueEntry) {
+        if gate.run(.radio(seed: entry.id)) { startRadio(for: entry) }
+    }
+
     private func startRadio(for entry: QueueEntry) {
         let item = entry.item
         radioTask?.cancel()
@@ -249,6 +305,7 @@ final class PlayerController {
     /// main, file vidée, radio arrivée au bout), lance la radio de ce titre : la lecture continue
     /// après lui, comme dans InterTune.
     private func refillRadioIfNeeded() {
+        guard gate.run(.refillRadio) else { return }
         if queue.needsRadioForCurrent, let entry = queue.current {
             log.notice("Dernier titre de la file : radio de « \(entry.item.title, privacy: .public) »")
             startRadio(for: entry)
@@ -304,16 +361,30 @@ final class PlayerController {
     /// Une adresse vaut environ 6 h : la préparer dès le début du titre en cours ne risque rien
     /// (et `takePrepared` vérifie son expiration au moment de s'en servir).
     private func prepareUpcoming() {
-        guard status == .playing else { return }
-        let wanted = Array(queue.upcoming.prefix(Self.prepareAhead))
-        let wantedIDs = Set(wanted.map(\.id))
+        guard queue.current != nil, gate.run(.prepare) else { return }
+        // Les suivants d'abord (rang 1 à 3), puis le précédent (rang 0) : « Précédent » au début
+        // d'un titre y revient aussi vite que « Suivant » avance. En général il n'y a rien à
+        // préparer pour lui : c'est le titre qu'on vient de quitter, gardé par `keepLeavingTrack`.
+        var wanted = Array(queue.upcoming.prefix(Self.prepareAhead).enumerated().map { ($0.element, $0.offset + 1) })
+        if let previous = queue.previousEntry { wanted.append((previous, 0)) }
+        let wantedIDs = Set(wanted.map(\.0.id))
         for (id, track) in preparedTracks where !wantedIDs.contains(id) {
             track.task?.cancel()
             preparedTracks[id] = nil
         }
-        for (rank, entry) in wanted.enumerated() where preparedTracks[entry.id] == nil {
-            preparedTracks[entry.id] = PreparedTrack(task: Task { await prepare(entry, rank: rank + 1) })
+        for (entry, rank) in wanted where preparedTracks[entry.id] == nil {
+            preparedTracks[entry.id] = PreparedTrack(task: Task { await prepare(entry, rank: rank) })
         }
+    }
+
+    /// Le titre qu'on quitte rejoint les titres préparés, avec son adresse et sa piste : s'il est
+    /// le précédent (ou revient parmi les suivants), il rejouera sans réseau. Sinon,
+    /// `prepareUpcoming` l'oubliera.
+    private func keepLeavingTrack(for nextEntryID: UUID?) {
+        guard let kept = currentTrack else { return }
+        currentTrack = nil
+        guard kept.entryID != nextEntryID, preparedTracks[kept.entryID] == nil else { return }
+        preparedTracks[kept.entryID] = PreparedTrack(stream: kept.stream, asset: kept.asset)
     }
 
     private func prepare(_ entry: QueueEntry, rank: Int) async {
@@ -321,7 +392,7 @@ final class PlayerController {
         do {
             // Le cache de `streamUrl` (Kotlin) la garde aussi : si le titre est lancé avant la fin
             // de la préparation, `load` la retrouve là sans nouvelle requête.
-            let stream = try await streamUrl(videoId: entry.item.videoId)
+            let stream = try await fetchStream(entry.item.videoId)
             guard let url = URL(string: stream.url) else { return }
             let asset = Self.makeAsset(url, stream)
             // Lit l'en-tête du fichier maintenant, pour ne pas le faire au moment de jouer.
@@ -333,7 +404,7 @@ final class PlayerController {
             let elapsed = (ContinuousClock.now - started).components
             let ms = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
             log.notice("""
-                Préparé à l'avance (n°\(rank) à venir) : « \(entry.item.title, privacy: .public) » \
+                Préparé à l'avance (\(rank == 0 ? "précédent" : "n°\(rank) à venir", privacy: .public)) : « \(entry.item.title, privacy: .public) » \
                 (\(stream.fromCache ? "adresse en cache" : stream.clientName, privacy: .public)), \
                 adresse et piste en \(ms, format: .fixed(precision: 0)) ms
                 """)
@@ -443,6 +514,9 @@ final class PlayerController {
         loadTask?.cancel()
         loadNumber += 1
         let number = loadNumber
+        keepLeavingTrack(for: queue.current?.id)
+        currentEntryID = queue.current?.id
+        gate.trackLoading()
         detachItem()
         // Ce qui visait un autre titre est annulé (règle 3 de SeekTracker) ; sur le même titre
         // (relance après un échec), la nouvelle piste reçoit `start`, pas l'ancien déplacement.
@@ -459,6 +533,7 @@ final class PlayerController {
         current = item
         lyrics.load(for: item)
         position = start
+        loadStartPosition = start
         duration = Double(item.durationSeconds)
         clientName = nil
         streamExpiresAt = nil
@@ -489,7 +564,7 @@ final class PlayerController {
             defer { if number == loadNumber { isFetchingStream = false } }
             do {
                 // Fonction Kotlin `suspend fun streamUrl(videoId)` (shared/…/Stream.kt).
-                let stream = try await streamUrl(videoId: item.videoId)
+                let stream = try await fetchStream(item.videoId)
                 try Task.checkCancellation()
                 skipMark(.stream, source: stream.fromCache ? "adresse en cache" : "réseau", stream: stream)
                 self.start(stream, for: item)
@@ -777,6 +852,7 @@ final class PlayerController {
             """)
 
         let asset = ready ?? Self.makeAsset(url, stream)
+        if let currentEntryID { currentTrack = (currentEntryID, stream, asset) }
         let playerItem = AVPlayerItem(asset: asset)
         // Les fichiers de YouTube sont des MP4 « fragmentés » qui écrivent la durée totale dans leur
         // en-tête (`mvhd`, `mdhd`) en plus des fragments. AVFoundation additionne les deux : il croit
@@ -808,8 +884,12 @@ final class PlayerController {
         log.error("Échec : \(message, privacy: .public)")
         intendsToPlay = false
         status = .failed(message)
+        // Une piste en échec n'est pas gardée pour « Précédent ».
+        currentTrack = nil
         // L'adresse gardée en cache est peut-être morte : on la redemandera au prochain essai.
         if let current { forgetStreamUrl(videoId: current.videoId) }
+        // Le titre ne démarrera pas : la radio et les préparations n'ont plus à l'attendre.
+        trackStarted()
     }
 
     // MARK: - Session audio
@@ -946,7 +1026,10 @@ final class PlayerController {
         firstSoundObserver = player.addBoundaryTimeObserver(
             forTimes: [NSValue(time: CMTime(value: 50, timescale: 1000))], queue: .main
         ) { [weak self] in
-            MainActor.assumeIsolated { self?.skipMark(.sound) }
+            MainActor.assumeIsolated {
+                self?.skipMark(.sound)
+                self?.trackStarted()
+            }
         }
     }
 
@@ -966,6 +1049,12 @@ final class PlayerController {
         guard seconds.isFinite, current != nil, seeks.acceptsPlaybackPosition, status != .ended else { return }
         position = seconds
         lyrics.update(positionSeconds: seconds)
+        // Le premier son du titre (la position avance, piste prête) : la radio et les préparations
+        // mises de côté pendant son démarrage peuvent partir.
+        if gate.isStarting, status == .playing, player.currentItem?.status == .readyToPlay,
+           seconds > loadStartPosition + 0.05 {
+            trackStarted()
+        }
         // Une ligne de journal toutes les 5 secondes : de quoi vérifier que la lecture avance.
         let second = Int(seconds)
         if status == .playing, second % 5 == 0, second != lastLoggedSecond {
@@ -986,8 +1075,10 @@ final class PlayerController {
         switch value {
         case .playing:
             skipMark(.playing)
-            // Le titre joue : on peut maintenant préparer les suivants sans lui disputer le réseau,
-            // et, si c'est le dernier, lancer sa radio pour enchaîner sans silence.
+            // Le titre joue : on peut préparer les suivants et, si c'est le dernier, lancer sa radio
+            // pour enchaîner sans silence. Attention, avec `playImmediately`, ce signal arrive
+            // *avant* que la piste soit prête : tant qu'elle ne l'est pas, `StartupGate` garde ce
+            // travail de côté (sinon il disputerait le réseau au premier son).
             refillRadioIfNeeded()
             prepareUpcoming()
             if let since = transitionStartedAt {
@@ -1035,6 +1126,20 @@ final class PlayerController {
             if let entryID = queue.current?.id, let request = seeks.trackBecameReady(entryID: entryID) {
                 log.notice("Déplacement n°\(request.number) mis de côté, envoyé maintenant : \(request.target, format: .fixed(precision: 1)) s")
                 send(request, to: item)
+            }
+            // La radio et les autres titres attendent le premier son (`timeChanged`), sauf si
+            // l'utilisateur a mis en pause pendant le chargement : rien à protéger alors. Filet :
+            // 5 s après « prête » sans son (réseau très lent, attente d'AVPlayer), ils partent quand même.
+            if !intendsToPlay {
+                trackStarted()
+            } else {
+                let number = loadNumber
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(5))
+                    guard let self, number == self.loadNumber, self.gate.isStarting else { return }
+                    self.log.notice("Pas de son 5 s après « prête » : travail mis de côté lancé quand même")
+                    self.trackStarted()
+                }
             }
         case .failed:
             fail("AVPlayer n'a pas pu lire le flux : \(error ?? "erreur inconnue")")

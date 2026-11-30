@@ -90,6 +90,12 @@ final class QueueModel {
     var nextEntry: QueueEntry? { upcoming.first }
     var hasNext: Bool { nextEntry != nil }
 
+    /// Le titre joué juste avant le titre en cours, celui où mène « Précédent » au début d'un titre.
+    var previousEntry: QueueEntry? {
+        guard let currentIndex, currentIndex > 0 else { return nil }
+        return entries[currentIndex - 1]
+    }
+
     // MARK: - Actions
 
     /// Remplace toute la file par `item` (devenu le titre en cours) et arrête l'ancienne radio.
