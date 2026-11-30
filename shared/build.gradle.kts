@@ -43,6 +43,10 @@ kotlin {
             // innertube (InterTune, porté en KMP à l'étape 5) : la recherche et ses parseurs.
             implementation(project(":innertube"))
             implementation(libs.ktor.client.core)
+            // kotlinx.serialization.json, pour lire les réponses de BotGuard (PoToken.kt).
+            implementation(libs.ktor.serialization.json)
+            // Les requêtes JSON d'innertubex (client web, WebClient.kt).
+            implementation(libs.ktor.client.content.negotiation)
         }
         jvmMain.dependencies {
             implementation(libs.ktor.client.okhttp)
@@ -55,6 +59,9 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
             // Pour lire les réponses « next » enregistrées (RadioTest) avec kotlinx.serialization.
             implementation(libs.ktor.serialization.json)
+            // Le faux serveur des tests du client web (WebClientTest).
+            implementation(libs.ktor.client.mock)
+            implementation(libs.ktor.client.content.negotiation)
         }
     }
 }

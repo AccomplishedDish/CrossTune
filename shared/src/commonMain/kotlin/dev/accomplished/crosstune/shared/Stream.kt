@@ -28,17 +28,16 @@ import kotlinx.coroutines.sync.withLock
  *    YouTube coupe les clients IOS et ANDROID_VR après environ 1 Mo s'ils n'envoient pas de jeton
  *    PoToken, mais VISIONOS en est exempté (docs/reference-youtube/403-visionos.md).
  * 3. Si VISIONOS est refusé, on essaie ses deux autres « identités » (même client, autre
- *    User-Agent), puis IOS en dernier recours. Le client web (déchiffrement par QuickJS) viendra à
- *    l'étape 10, entre les deux.
+ *    User-Agent), puis IOS, puis en dernier recours le client web (WebClient.kt, étape 10 :
+ *    adresse déchiffrée par QuickJS et PoToken de BotGuard).
  * 4. Chaque adresse est vérifiée avant d'être donnée au lecteur (voir [StreamResolver.check]).
  *
  * Seul l'audio MP4/AAC est retenu : AVPlayer ne lit pas le conteneur WebM (donc pas l'Opus).
  *
- * Pourquoi ne pas utiliser l'« extracteur » d'innertubex (InnerTubeExtractor) ? Il a sa propre
- * chaîne de clients (catalogue, configuration distante) et ses propres types, différents de ceux
- * d'innertube. CrossTune suit InterTune, sa référence : les clients et la requête player viennent
- * donc d'innertube (le code d'InterTune porté en KMP), et la règle de sélection « MP4 strict pour
- * les lecteurs natifs » est la même que celle d'innertubex (selectBestAudioFormat, AudioQuality.MP4).
+ * Les trois premiers clients passent par innertube (le code d'InterTune porté en KMP), comme
+ * InterTune ; seul le client web passe par l'extracteur d'innertubex (InnerTubeExtractor), qui sait
+ * déchiffrer ses adresses (décision de l'étape 10, voir WebClient.kt). La règle de sélection
+ * « MP4 strict pour les lecteurs natifs » est la même des deux côtés (AudioQuality.MP4).
  */
 
 /**
@@ -54,6 +53,10 @@ import kotlinx.coroutines.sync.withLock
  * @property fromCache vrai si l'adresse vient du cache (déjà obtenue et vérifiée) : aucune requête.
  * @property fetchMs le temps passé dans les requêtes player à YouTube pour l'obtenir (0 si cache).
  * @property checkMs le temps passé à la vérifier (dernier octet ; 0 si cache ou déjà vérifiée).
+ * @property tokenMs client web seulement : le temps passé à obtenir le PoToken (0 sinon).
+ * @property decipherMs client web seulement : script du lecteur et déchiffrement dans QuickJS.
+ * @property steps client web seulement : les étapes et leurs durées, pour le journal de l'app.
+ * @property attempts les clients essayés avant celui-ci et leur refus (vide si le premier a servi).
  */
 data class AudioStream(
     val videoId: String,
@@ -69,6 +72,10 @@ data class AudioStream(
     val fromCache: Boolean = false,
     val fetchMs: Long = 0,
     val checkMs: Long = 0,
+    val tokenMs: Long = 0,
+    val decipherMs: Long = 0,
+    val steps: List<String> = emptyList(),
+    val attempts: List<String> = emptyList(),
 )
 
 /**
@@ -88,6 +95,27 @@ suspend fun streamUrl(videoId: String): AudioStream = defaultResolver.resolve(vi
 
 /** Oublie l'adresse gardée pour [videoId] (par exemple quand AVPlayer n'a pas réussi à la lire). */
 fun forgetStreamUrl(videoId: String) = defaultResolver.forget(videoId)
+
+/**
+ * Réglage de test (Debug) : n'utiliser que le client web, comme si VISIONOS, ses variantes et IOS
+ * étaient tous refusés. Changer ce réglage vide le cache des adresses.
+ */
+fun setForceWebClient(force: Boolean) {
+    if (forceWebClient == force) return
+    forceWebClient = force
+    defaultResolver.forgetAll()
+}
+
+/**
+ * Donne à Kotlin la page qui fabrique les PoToken du client web (une WKWebView cachée sur iOS).
+ * Sans elle, le client web échoue faute de jeton et les autres clients sont seuls.
+ */
+fun installBotGuardPage(page: BotGuardPage?) {
+    botGuardPage = page
+}
+
+private var forceWebClient = false
+private var botGuardPage: BotGuardPage? = null
 
 /** L'ordre des clients, comme InterTune : VISIONOS, ses autres identités, puis IOS. */
 internal val STREAM_CLIENTS: List<YouTubeClient> = listOf(
@@ -141,6 +169,10 @@ internal class StreamResolver(
     private val now: () -> Long = ::getTimeMillis,
     private var visitorData: String? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** Le client web, essayé en dernier (null : pas de client web, comme avant l'étape 10). */
+    private val web: (suspend (videoId: String, visitorData: String?) -> AudioStream)? = null,
+    /** Vrai : seulement le client web (réglage Debug -forceWebClient). */
+    private val forceWeb: () -> Boolean = { false },
 ) {
     private val cache = mutableMapOf<String, AudioStream>()
     /**
@@ -180,6 +212,15 @@ internal class StreamResolver(
         }
     }
 
+    /** Oublie toutes les adresses gardées (changement du réglage « Forcer le client web »). */
+    fun forgetAll() {
+        if (mutex.tryLock()) try {
+            cache.clear()
+        } finally {
+            mutex.unlock()
+        }
+    }
+
     /** Le temps passé dans les requêtes player et dans la vérification, pour le journal de l'app. */
     private class Timing(var fetchMs: Long = 0, var checkMs: Long = 0)
 
@@ -193,14 +234,34 @@ internal class StreamResolver(
         val timing = Timing()
         val hadVisitorData = looksLikeVisitorData(visitorData)
         if (!hadVisitorData) mintVisitorData(videoId, attempts, timing)
-        tryClients(videoId, attempts, timing)?.let { return it.withTiming(timing) }
-        if (hadVisitorData && mintVisitorData(videoId, attempts, timing)) {
-            tryClients(videoId, attempts, timing)?.let { return it.withTiming(timing) }
+        if (!forceWeb()) {
+            tryClients(videoId, attempts, timing)?.let { return it.withTiming(timing, attempts) }
+            if (hadVisitorData && mintVisitorData(videoId, attempts, timing)) {
+                tryClients(videoId, attempts, timing)?.let { return it.withTiming(timing, attempts) }
+            }
+        } else {
+            attempts += "VISIONOS, variantes et IOS : sautés (client web forcé)"
+        }
+        // Le client web en dernier, une seule fois (il coûte un script, QuickJS et un PoToken).
+        // Il a ses propres mesures (jeton, déchiffrement) : on n'y ajoute que les requêtes d'avant.
+        if (web != null) {
+            try {
+                val stream = web.invoke(videoId, visitorData)
+                return stream.copy(fetchMs = stream.fetchMs + timing.fetchMs, attempts = attempts.toList())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WebClientRefused) {
+                attempts += "$WEB_CLIENT_ID : ${e.reason}" +
+                    e.timings.steps.takeIf { it.isNotEmpty() }?.joinToString(" ; ", " [", "]").orEmpty()
+            } catch (e: Exception) {
+                attempts += "$WEB_CLIENT_ID : erreur ${e::class.simpleName} : ${e.message?.take(160)}"
+            }
         }
         throw StreamUnavailableException(videoId, attempts)
     }
 
-    private fun AudioStream.withTiming(timing: Timing) = copy(fetchMs = timing.fetchMs, checkMs = timing.checkMs)
+    private fun AudioStream.withTiming(timing: Timing, attempts: List<String>) =
+        copy(fetchMs = timing.fetchMs, checkMs = timing.checkMs, attempts = attempts.toList())
 
     private suspend fun tryClients(videoId: String, attempts: MutableList<String>, timing: Timing): AudioStream? {
         for (client in clients) {
@@ -290,6 +351,17 @@ internal class StreamResolver(
 /** Le client HTTP de la vérification, créé une fois. */
 private val checkClient by lazy { HttpClient(platformEngine()) }
 
+/** Le code HTTP de la demande du dernier octet de [stream] (206 : la piste ira jusqu'au bout). */
+internal suspend fun lastByteStatus(stream: AudioStream): Int {
+    val last = stream.contentLength - 1
+    val range = if (last > 0) "bytes=$last-$last" else "bytes=0-0"
+    val response = checkClient.get(stream.url) {
+        stream.headers.forEach { (k, v) -> header(k, v) }
+        header("Range", range)
+    }
+    return response.status.value
+}
+
 /**
  * Vérifie qu'une adresse sert vraiment tout le fichier : on demande son **dernier octet**.
  *
@@ -298,19 +370,16 @@ private val checkClient by lazy { HttpClient(platformEngine()) }
  * dernier octet est au-delà de cette limite pour toute chanson : s'il est servi (206), la piste ira
  * jusqu'au bout. Coût : une petite requête.
  */
-internal suspend fun checkLastByte(stream: AudioStream): Boolean {
-    val last = stream.contentLength - 1
-    val range = if (last > 0) "bytes=$last-$last" else "bytes=0-0"
-    val response = checkClient.get(stream.url) {
-        stream.headers.forEach { (k, v) -> header(k, v) }
-        header("Range", range)
-    }
-    return response.status.value in 200..299
-}
+internal suspend fun checkLastByte(stream: AudioStream): Boolean = lastByteStatus(stream) in 200..299
+
+/** Le client web de l'app, créé au premier usage seulement (voir WebClient.kt). */
+private val webClient by lazy { WebClient { botGuardPage } }
 
 private val defaultResolver = StreamResolver(
     fetchPlayer = { client, videoId, visitorData ->
         YouTube.player(videoId, client = client, visitorData = visitorData).getOrThrow()
     },
     check = ::checkLastByte,
+    web = { videoId, visitorData -> webClient.resolver.resolve(videoId, visitorData) },
+    forceWeb = { forceWebClient },
 )

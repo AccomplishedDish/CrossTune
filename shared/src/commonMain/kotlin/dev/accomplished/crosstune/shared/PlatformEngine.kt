@@ -8,3 +8,11 @@ import io.ktor.client.engine.HttpClientEngineFactory
  * jvmMain (OkHttp) et iosMain (Darwin, c'est-à-dire NSURLSession d'Apple).
  */
 internal expect fun platformEngine(): HttpClientEngineFactory<HttpClientEngineConfig>
+
+/**
+ * Un client HTTP qui n'envoie ni ne garde aucun cookie : celui du client web et de BotGuard (étape
+ * 10). Ses requêtes à youtube.com ne laissent rien derrière elles sur l'appareil.
+ */
+internal expect fun cookielessHttpClient(
+    block: io.ktor.client.HttpClientConfig<*>.() -> Unit = {},
+): io.ktor.client.HttpClient

@@ -16,3 +16,20 @@ internal actual fun platformName(): String =
 
 /** Sur iOS : Darwin, qui passe par NSURLSession, la pile réseau d'Apple. */
 internal actual fun platformEngine(): HttpClientEngineFactory<HttpClientEngineConfig> = Darwin
+
+/**
+ * Sur iOS : Darwin (NSURLSession) avec une session « éphémère », sans stockage de cookies. Par
+ * défaut, NSURLSession range les cookies reçus dans le stockage partagé de l'app.
+ */
+internal actual fun cookielessHttpClient(
+    block: io.ktor.client.HttpClientConfig<*>.() -> Unit,
+): io.ktor.client.HttpClient = io.ktor.client.HttpClient(Darwin) {
+    engine {
+        configureSession {
+            setHTTPCookieStorage(null)
+            setHTTPShouldSetCookies(false)
+            setHTTPCookieAcceptPolicy(platform.Foundation.NSHTTPCookieAcceptPolicy.NSHTTPCookieAcceptPolicyNever)
+        }
+    }
+    block()
+}

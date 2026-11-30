@@ -1,0 +1,142 @@
+{
+ "responseContext": {},
+ "playabilityStatus": {
+  "status": "OK",
+  "playableInEmbed": true
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "formats": [],
+  "adaptiveFormats": [
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130655,
+    "initRange": {
+     "start": "0",
+     "end": "722"
+    },
+    "indexRange": {
+     "start": "723",
+     "end": "1030"
+    },
+    "lastModified": "1784982358844305",
+    "contentLength": "3607779",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 129505,
+    "highReplication": true,
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "222865",
+    "audioSampleRate": "44100",
+    "audioChannels": 2,
+    "loudnessDb": -20.57,
+    "trackAbsoluteLoudnessLkfs": -27.57,
+    "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN",
+    "signatureCipher": "s=FAKESIGNATURE140abcdefghijklmnop&sp=sig&url=https%3A%2F%2Frr1---sn-crosstune.googlevideo.com%2Fvideoplayback%3Fexpire%3D4102444800%26id%3Do-FAKE%26itag%3D140%26source%3Dyoutube%26requiressl%3Dyes%26mime%3Daudio%252Fmp4%26clen%3D3607779%26dur%3D222.865%26c%3DWEB_REMIX%26n%3DnFAKE140xyz%26sparams%3Dexpire%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cclen%2Cdur%2Cc%2Cn%26lsig%3DFAKELSIG"
+   },
+   {
+    "itag": 249,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 67307,
+    "initRange": {
+     "start": "0",
+     "end": "258"
+    },
+    "indexRange": {
+     "start": "259",
+     "end": "645"
+    },
+    "lastModified": "1784982367926264",
+    "contentLength": "1562087",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 56084,
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "222821",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -20.58,
+    "trackAbsoluteLoudnessLkfs": -27.58,
+    "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN",
+    "signatureCipher": "s=FAKESIGNATURE249abcdefghijklmnop&sp=sig&url=https%3A%2F%2Frr1---sn-crosstune.googlevideo.com%2Fvideoplayback%3Fexpire%3D4102444800%26id%3Do-FAKE%26itag%3D249%26source%3Dyoutube%26requiressl%3Dyes%26mime%3Daudio%252Fwebm%26clen%3D1562087%26dur%3D222.821%26c%3DWEB_REMIX%26n%3DnFAKE249xyz%26sparams%3Dexpire%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cclen%2Cdur%2Cc%2Cn%26lsig%3DFAKELSIG"
+   },
+   {
+    "itag": 250,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 89029,
+    "initRange": {
+     "start": "0",
+     "end": "258"
+    },
+    "indexRange": {
+     "start": "259",
+     "end": "646"
+    },
+    "lastModified": "1784982375454972",
+    "contentLength": "2060386",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 73974,
+    "audioQuality": "AUDIO_QUALITY_LOW",
+    "approxDurationMs": "222821",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -20.58,
+    "trackAbsoluteLoudnessLkfs": -27.58,
+    "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN",
+    "signatureCipher": "s=FAKESIGNATURE250abcdefghijklmnop&sp=sig&url=https%3A%2F%2Frr1---sn-crosstune.googlevideo.com%2Fvideoplayback%3Fexpire%3D4102444800%26id%3Do-FAKE%26itag%3D250%26source%3Dyoutube%26requiressl%3Dyes%26mime%3Daudio%252Fwebm%26clen%3D2060386%26dur%3D222.821%26c%3DWEB_REMIX%26n%3DnFAKE250xyz%26sparams%3Dexpire%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cclen%2Cdur%2Cc%2Cn%26lsig%3DFAKELSIG"
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 177032,
+    "initRange": {
+     "start": "0",
+     "end": "258"
+    },
+    "indexRange": {
+     "start": "259",
+     "end": "646"
+    },
+    "lastModified": "1784982366248426",
+    "contentLength": "4039652",
+    "quality": "tiny",
+    "projectionType": "RECTANGULAR",
+    "averageBitrate": 145036,
+    "audioQuality": "AUDIO_QUALITY_MEDIUM",
+    "approxDurationMs": "222821",
+    "audioSampleRate": "48000",
+    "audioChannels": 2,
+    "loudnessDb": -20.58,
+    "trackAbsoluteLoudnessLkfs": -27.58,
+    "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN",
+    "signatureCipher": "s=FAKESIGNATURE251abcdefghijklmnop&sp=sig&url=https%3A%2F%2Frr1---sn-crosstune.googlevideo.com%2Fvideoplayback%3Fexpire%3D4102444800%26id%3Do-FAKE%26itag%3D251%26source%3Dyoutube%26requiressl%3Dyes%26mime%3Daudio%252Fwebm%26clen%3D4039652%26dur%3D222.821%26c%3DWEB_REMIX%26n%3DnFAKE251xyz%26sparams%3Dexpire%2Cid%2Citag%2Csource%2Crequiressl%2Cmime%2Cclen%2Cdur%2Cc%2Cn%26lsig%3DFAKELSIG"
+   }
+  ]
+ },
+ "videoDetails": {
+  "videoId": "gAjR4_CbPpQ",
+  "title": "Harder, Better, Faster, Stronger",
+  "lengthSeconds": "223",
+  "channelId": "UC_kRDKYrUlrbtrSiyu5Tflg",
+  "author": "Daft Punk",
+  "musicVideoType": "MUSIC_VIDEO_TYPE_OMV",
+  "isLiveContent": false
+ },
+ "playerConfig": {
+  "audioConfig": {
+   "loudnessDb": -20.57,
+   "perceptualLoudnessDb": -27.57,
+   "enablePerFormatLoudness": true,
+   "trackAbsoluteLoudnessLkfs": -27.57,
+   "loudnessTargetLkfs": -7,
+   "loudnessNormalizationConfig": {
+    "applyStatefulNormalization": false,
+    "preserveStatefulLoudnessTarget": true,
+    "maxStatefulTimeThresholdSec": 300,
+    "minimumLoudnessTargetLkfs": -31
+   }
+  }
+ }
+}

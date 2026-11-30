@@ -9,3 +9,8 @@ internal actual fun platformName(): String = "JVM ${System.getProperty("java.ver
 
 /** Sur la JVM : OkHttp. */
 internal actual fun platformEngine(): HttpClientEngineFactory<HttpClientEngineConfig> = OkHttp
+
+/** Sur la JVM : OkHttp n'a pas de stockage de cookies tant qu'on ne lui en donne pas. */
+internal actual fun cookielessHttpClient(
+    block: io.ktor.client.HttpClientConfig<*>.() -> Unit,
+): io.ktor.client.HttpClient = io.ktor.client.HttpClient(OkHttp) { block() }
