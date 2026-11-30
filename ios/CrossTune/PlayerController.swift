@@ -62,6 +62,11 @@ final class PlayerController {
     /// La position à afficher : celle du doigt pendant un glissement, sinon celle de la lecture.
     var displayedPosition: Double { scrubPosition ?? position }
 
+    private var hasFailed: Bool {
+        if case .failed = status { return true }
+        return false
+    }
+
     /// En lecture ou en train de charger pour lire : sert au bouton lecture/pause.
     var isPlayingOrLoading: Bool { status == .playing || status == .loading }
 
@@ -174,7 +179,12 @@ final class PlayerController {
 
     /// Toucher une ligne de l'écran de la file.
     func jump(to entry: QueueEntry) {
-        guard entry != queue.current, let entry = queue.jump(to: entry) else { return }
+        // Le titre en cours : s'il est fini ou en échec, le toucher le relance (sinon rien à faire).
+        if entry == queue.current {
+            if status == .ended || hasFailed { resume() }
+            return
+        }
+        guard let entry = queue.jump(to: entry) else { return }
         log.notice("File : saut à « \(entry.item.title, privacy: .public) »")
         beginSkip("File", entry)
         load(entry)
@@ -201,6 +211,13 @@ final class PlayerController {
     /// radio, et la préparation des titres suivants (ceux qui ne sont plus parmi les 3 prochains
     /// sont oubliés, les nouveaux préparés).
     private func queueChanged() {
+        // La file était finie et un titre vient d'y être ajouté (« Lire ensuite », « Ajouter à la
+        // file », réordonné) : on continue avec lui, comme quand la radio arrive après la fin.
+        if status == .ended, queue.hasNext {
+            log.notice("Titre ajouté après la fin de la file : on continue")
+            next()
+            return
+        }
         updateNowPlaying()
         refillRadioIfNeeded()
         prepareUpcoming()

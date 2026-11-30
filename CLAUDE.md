@@ -231,6 +231,14 @@ Debug : `-stressScript "skipseek seeks scrubnext"` (10 « Suivant » en 2 s puis
 20 glissements ; glissement pendant un « Suivant ») avec un contrôle par passage (« Contrôle n°… :
 OK », catégorie `Stress`), et `-seekDelay 0.8` (fin de chaque déplacement retardée, comme un réseau lent).
 
+**Règles de lecture (correctifs après l'étape 9).** `PlaybackRules.swift` (testé par
+`PlaybackRulesTests`) : l'état suit l'**intention de jouer** (`intendsToPlay`), pas les signaux
+d'AVPlayer, qui annonce « en pause » à chaque remplacement de piste. « Vider » garde la radio ; quand
+le titre en cours est le dernier et qu'aucune radio ne peut plus en ajouter, la radio de ce titre
+est lancée (`needsRadioForCurrent`). Un titre ajouté après la fin de la file est joué. Chaque
+déplacement recentre les paroles (`LyricsModel.resyncCount`, `followTarget`). Argument Debug
+`-bugScript "pausetap previous clear end"` : un scénario par bug, conclu par « Bug … : OK ».
+
 **Récupérer les journaux de l'iPhone** (par exemple quand un déplacement échoue) : les messages
 du lecteur sont au niveau `notice` ou `error`, qu'iOS garde un moment (de quelques heures à un jour
 selon l'activité). Noter l'heure, puis, le plus tôt possible :
@@ -343,6 +351,13 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   position finale est la dernière lâchée, sur le bon titre ; aucun retour en arrière.
 - [ ] (Barre) Garder le doigt sur la barre pendant qu'un titre se termine : le titre suivant
   démarre au début (« Glissement annulé : le titre a changé »).
+- [ ] (Lecture) En pause, toucher un autre titre dans la recherche (et un titre de la radio, dont
+  l'adresse est déjà prête) : il démarre toujours.
+- [ ] (Lecture) « Précédent » après 3 s, paroles ouvertes et défilées au doigt : barre, temps,
+  écran verrouillé et paroles reviennent au début aussitôt, même en 4G.
+- [ ] (Lecture) « Vider » la file : la radio la remplit de nouveau dans les secondes qui suivent.
+- [ ] (Lecture) Écran verrouillé, jouer le dernier titre d'une file faite à la main (« Lire
+  ensuite » sur une file vide) : la radio de ce titre se charge et la lecture continue sans arrêt.
 - [ ] (Étape 9) En mode avion, ouvrir les paroles d'un nouveau titre : « Paroles indisponibles »,
   puis « Réessayer » une fois le réseau revenu.
 
@@ -503,3 +518,11 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   d'envoyer `SearchResultItem` à Kotlin hors du fil principal (`@unchecked Sendable`, comme
   `RadioContinuation`). Défilement au doigt et toucher d'une ligne non vérifiables avec `simctl`.
   Capture : `docs/captures/etape-9.png`.
+- **Correctifs de lecture** (29 nov. 2026), retours de l'iPhone. Barre : mesuré d'abord, le modèle
+  passait déjà au simulateur (10/10, et 6/6 avec 0,8 s de latence simulée) ; causes dans le
+  `Slider` système (inertie, fin de glissement pas garantie) et des courses non gardées (glissement
+  appliqué au titre suivant, rappels d'une piste remplacée). `SeekTracker` + `ScrubBar` : 15/15
+  contrôles `-stressScript`. Bugs reproduits par `-bugScript` puis corrigés (un commit chacun) :
+  « Vider » arrêtait la radio ; rien après le dernier titre ; paroles pas ramenées au début par
+  « Précédent » ; titre touché resté en pause (AVPlayer signale « en pause » au remplacement de la
+  piste). Aussi : titre ajouté après la fin de la file joué ; toucher le titre en cours fini le relance.
