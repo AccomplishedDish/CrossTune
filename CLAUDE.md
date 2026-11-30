@@ -59,7 +59,8 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 11.** L'étape 10 est faite au simulateur (le client web joue des titres entiers,
+**Étape courante : 11.** Ronde « fluidité » faite avant (lancement, barre de recherche, saisie,
+session audio : [`docs/fluidite.md`](docs/fluidite.md)). L'étape 10 est faite au simulateur (le client web joue des titres entiers,
 voir « Étape 10 » sous le plan et [`docs/reference-youtube/potoken.md`](docs/reference-youtube/potoken.md)) ;
 reste à la confirmer sur l'iPhone (« Tests iPhone en attente »).
 
@@ -107,7 +108,8 @@ SABR, reconnaissance de musique (`fingerprint`).
 - `kugou/`, `lastfm/`, `fingerprint/` : modules Kotlin/JVM à porter en KMP.
 - `ios/` : l'app SwiftUI. `project.yml` (XcodeGen), `CrossTune/` (code Swift et `Assets.xcassets`),
   `CrossTuneTests/` (tests Swift Testing, `xcodebuild test -scheme CrossTune -destination …`),
-  `scripts/compile-kotlin.sh` (phase de build) et `scripts/make-icon.swift` (icône provisoire).
+  `scripts/compile-kotlin.sh` (phase de build), `scripts/make-icon.swift` (icône provisoire) et
+  `scripts/make-launch-logo.swift` (logo de l'écran de lancement, tiré de l'icône).
 - `shared/` : module KMP « façade » appelé par l'app SwiftUI ; dépend d'`innertubex` et de `lrclib` ;
   produit `Shared.xcframework` (voir « Pont Kotlin vers Swift »).
 - `innertubex/` : sous-module git de Metrolist, déjà KMP avec cibles iOS. Branché par
@@ -305,6 +307,20 @@ Kotlin n'a pas changé. Le script choisit un JDK 21 si `JAVA_HOME` est vide (Xco
 `~/.zshrc`). `ENABLE_USER_SCRIPT_SANDBOXING = NO` : le bac à sable de Xcode empêcherait Gradle
 d'écrire hors d'`ios/`. `assembleSharedXCFramework` reste utile pour la CI (étape 11).
 
+**Fluidité (avant l'étape 11).** Mesures et tableau avant/après : [`docs/fluidite.md`](docs/fluidite.md).
+`Fluidity.swift` : journal `Launch` et signposts (Points of Interest) de chaque étape du lancement
+depuis le début du processus, jusqu'au « premier écran interactif » (trois images de suite à
+l'heure) ; arguments `-watchMainThread YES` (blocages du fil principal, `-watchThreshold 16`),
+`-focusSearch 3`, `-focusPlainFieldFirst YES`, `-typeScript "daft punk|daft p"`, `-typeInterval 120`,
+`-noKeyboardWarmup YES`. En Release, les scénarios n'existent qu'en compilant avec `MEASURE`
+(commande dans `docs/fluidite.md`). Règles : rien de lourd avant le premier écran (QuickJS, WebView,
+radio naissent à la demande ; `SystemMediaControls` au premier titre) ; écran de lancement
+`UILaunchScreen` (logo `LaunchLogo` sur `LaunchBackground`, section `info:` de `project.yml`) ;
+`AudioSession.swift` règle la session audio sur une file série, jamais sur le fil principal ;
+`KeyboardWarmup.swift` charge le système de saisie d'iOS juste après le premier écran ; les
+suggestions attendent 250 ms sans lettre (`SearchModel`, testé par `SearchModelTests`), avec
+annulation et cache, et les appels Kotlin de la recherche sont `nonisolated`.
+
 **Icône** : provisoire, dessinée par `swift ios/scripts/make-icon.swift <sortie.png>` (deux ondes
 qui se croisent). Une seule image 1024 × 1024, opaque ; Xcode en tire toutes les tailles.
 
@@ -432,6 +448,18 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   du 1er et du 2e titre. Puis laisser s'enchaîner 2 titres écran verrouillé.
 - [ ] (Étape 10) Même chose après avoir relancé l'app avec l'argument `-poTokenChallenge
   WATCH_PAGE` (schéma Xcode → Run → Arguments) : le défi de la page de lecture marche aussi.
+- [ ] (Fluidité) Lancer l'app installée **sans Xcode** (icône de l'écran d'accueil, build Release
+  si possible) : le logo s'affiche aussitôt, sur fond blanc ou noir selon le mode, puis l'écran de
+  recherche en moins d'1 s ; jamais d'écran noir. Journal `Launch` : « premier écran interactif à
+  … ms ». Refaire après avoir fermé l'app depuis le sélecteur d'apps (lancement à froid).
+- [ ] (Fluidité) Juste après le lancement : aucun clavier ni barre de saisie ne clignote (« Clavier
+  préparé en … ms ») ; puis toucher la barre de recherche : le clavier monte sans à-coup.
+- [ ] (Fluidité) Taper vite « daft punk » : la saisie suit le doigt, une seule « Suggestions :
+  requête n°… » (catégorie `Search`) après la dernière lettre ; effacer deux lettres puis les
+  retaper : les suggestions reviennent sans nouvelle requête.
+- [ ] (Fluidité) Lancer un titre depuis Xcode : plus d'avertissement « AVAudioSession_iOS.mm …
+  UI unresponsiveness » ; puis les tests de l'étape 7 (écran verrouillé, appel ou Siri avec reprise,
+  écouteurs débranchés) : rien ne change (« Session audio : activée … (hors du fil principal) »).
 - [ ] (Étape 10) Interrupteur coupé : la lecture est comme avant (« client utilisé : VISIONOS »),
   aucune ligne `PoToken` dans le journal.
 
@@ -633,3 +661,16 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   par bug : pochette par videoId, échec → suivant (3 au plus), « Vider » garde l'historique, radio
   sans doublon de la file. 63 tests Swift ; `-bugScript` 4/4 et `-stressScript` 3/3 (avec
   `-seekDelay 0.8`, qui ne ralentit que les déplacements, pas le chargement).
+- **Fluidité** (30 nov. 2026), retours de l'iPhone (écran noir, latence de la barre de recherche,
+  une requête par lettre, avertissement d'AVAudioSession). Mesuré d'abord (`Fluidity.swift`) :
+  au simulateur, premier écran interactif déjà en 420-550 ms, **autant en Debug qu'en Release**
+  (le Kotlin n'y prend que 0,2-5 ms) ; session audio 24-73 ms sur le fil principal ; premier focus
+  de la recherche 166-512 ms de fil principal bloqué, dont 130-300 ms pour le système de saisie
+  d'iOS (un simple `UITextField` coûte autant). Un commit par correctif : écran de lancement avec
+  le logo et `SystemMediaControls` au premier titre ; `AudioSession` hors du fil principal ;
+  suggestions (attente, annulation, cache, espace final, Kotlin `nonisolated`, 8 tests) ;
+  `KeyboardWarmup`. Après (Release) : création du lecteur 34-45 → 4 ms, premier écran interactif
+  403-453 ms, premier focus 54-103 ms bloqués, une requête par pause et aucune pour un texte déjà
+  vu. 71 tests Swift ; `-bugScript` 4/4, `-stressScript` 3/3, `-skipScript` sauts préparés
+  184-194 ms. Tableau complet : `docs/fluidite.md`. Le clavier logiciel et l'avertissement
+  d'AVAudioSession ne se voient pas au simulateur : dans les tests iPhone.
