@@ -43,6 +43,9 @@ enum StreamLog {
                 }
             }
             return stream
+        } catch is CancellationError {
+            // Préparation abandonnée (le titre n'est plus parmi les suivants) : pas une erreur.
+            throw CancellationError()
         } catch {
             // Le message de Kotlin reprend, client par client, ce qui a échoué.
             log.error("[\(videoId, privacy: .public)] aucun flux : \(error.localizedDescription, privacy: .public)")
