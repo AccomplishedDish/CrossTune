@@ -39,8 +39,10 @@ final class SystemMediaControls {
     /// `player` est nil dans les tests : les commandes du système n'ont alors rien à commander.
     init(player: PlayerController?) {
         self.player = player
+        let started = ContinuousClock.now
         setUpRemoteCommands()
         observeAudioSession()
+        log.notice("Commandes du système : enregistrées en \(started.duration(to: .now).preciseMilliseconds, format: .fixed(precision: 1)) ms")
     }
 
     // MARK: - Ce que le système affiche
@@ -60,6 +62,7 @@ final class SystemMediaControls {
         guard let item else {
             displayedVideoId = nil
             center.nowPlayingInfo = nil
+            center.playbackState = .stopped
             return
         }
         displayedVideoId = item.videoId
@@ -81,6 +84,9 @@ final class SystemMediaControls {
             loadArtwork(item.thumbnailUrl(size: 720), videoId: item.videoId)
         }
         center.nowPlayingInfo = info
+        // L'état de lecture, en plus de la vitesse (`PlaybackRate`) : iOS le lit pour choisir
+        // l'app « Lecture en cours » et le bouton lecture/pause à afficher.
+        center.playbackState = isPlaying ? .playing : .paused
         log.notice("""
             Écran verrouillé : « \(item.title, privacy: .public) », \(item.artistsText, privacy: .public), \
             durée \(duration, format: .fixed(precision: 1)) s, position \(position, format: .fixed(precision: 1)) s, \
