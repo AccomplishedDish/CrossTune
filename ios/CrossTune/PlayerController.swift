@@ -158,7 +158,8 @@ final class PlayerController {
         self.queue = queue ?? QueueModel()
         self.lyrics = lyrics ?? LyricsModel()
         self.fetchStream = fetchStream
-        Launch.step("lecteur : catégorie de la session audio") { configureAudioSession() }
+        // La catégorie de la session audio, réglée hors du fil principal (AudioSession.swift).
+        AudioSession.shared.configure()
         Launch.step("lecteur : observateurs d'AVPlayer") { observePlayer() }
     }
 
@@ -578,6 +579,9 @@ final class PlayerController {
         if start > 0, let entryID { _ = seeks.request(start, entryID: entryID, trackReady: false) }
         status = .loading
         updateNowPlaying()
+        // La session audio s'active hors du fil principal pendant que l'adresse se charge : elle
+        // est prête avant le premier son (sans effet si elle l'est déjà).
+        AudioSession.shared.activate()
         log.notice("Chargement de \(item.videoId, privacy: .public) « \(item.title, privacy: .public) » à \(start, format: .fixed(precision: 1)) s")
         refillRadioIfNeeded()
 
@@ -649,7 +653,7 @@ final class PlayerController {
                 forgetStreamUrl(videoId: current.videoId)
                 reload(from: position)
             } else {
-                activateAudioSession()
+                AudioSession.shared.activate()
                 player.play()
             }
         case .ended:
@@ -804,7 +808,7 @@ final class PlayerController {
         updateNowPlaying()
         if resumeAfterSeek, finished {
             resumeAfterSeek = false
-            activateAudioSession()
+            AudioSession.shared.activate()
             player.play()
         }
         log.notice("""
@@ -908,7 +912,7 @@ final class PlayerController {
         // lecture. C'est son intention qui compte, pas l'état affiché (voir `PlaybackRules`).
         guard intendsToPlay else { return }
         status = .loading
-        activateAudioSession()
+        AudioSession.shared.activate()
         // `playImmediately` plutôt que `play` : démarre dès que la piste est prête, sans attendre
         // qu'AVPlayer juge son tampon assez rempli. Mesuré : avec `play`, une fois sur dix environ,
         // il attendait 0,4 s de plus (« WaitingToMinimizeStalls ») une piste déjà préparée. Le
@@ -967,30 +971,6 @@ final class PlayerController {
         skipWhenNextArrives = false
         scheduleSkipAfterFailure()
         return true
-    }
-
-    // MARK: - Session audio
-
-    /// `.playback` : le son joue même avec le bouton silencieux de l'iPhone activé, et, avec
-    /// `UIBackgroundModes` = `audio` (project.yml), continue quand l'app passe en arrière-plan ou
-    /// que l'iPhone se verrouille. Appelée aussi par `SystemMediaControls` si iOS relance son
-    /// service audio.
-    func configureAudioSession() {
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        } catch {
-            log.error("Session audio : \(error.localizedDescription, privacy: .public)")
-        }
-    }
-
-    /// Prévient iOS qu'on va jouer du son (coupe la musique d'une autre app, par exemple). À faire
-    /// avant chaque lecture : après une interruption, la session a pu être désactivée.
-    private func activateAudioSession() {
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            log.error("Activation de la session audio : \(error.localizedDescription, privacy: .public)")
-        }
     }
 
     // MARK: - Écran verrouillé

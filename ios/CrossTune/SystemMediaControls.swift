@@ -194,16 +194,9 @@ final class SystemMediaControls {
             let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init)
             MainActor.assumeIsolated { self?.routeChanged(reason) }
         }
-        // Rare : le service audio d'iOS a redémarré. Il faut tout reconfigurer.
-        let reset = center.addObserver(
-            forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.log.error("Services audio redémarrés : session reconfigurée")
-                self?.player?.configureAudioSession()
-            }
-        }
-        observers = [interruption, route, reset]
+        // Le redémarrage du service audio d'iOS (rare) est suivi par AudioSession.swift, qui
+        // reconfigure la session.
+        observers = [interruption, route]
     }
 
     /// Un appel, Siri, une alarme… : iOS a déjà coupé le son. On se met en pause pour de bon, puis,
