@@ -388,13 +388,14 @@ extension SearchView {
             case "previous":
                 player.seek(to: 60)
                 await waitPlaying(atLeast: 61)
+                let resyncBefore = player.lyrics.resyncCount
                 player.previous()
                 try? await Task.sleep(for: .milliseconds(700))
                 let lock = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double ?? -1
                 let line = player.lyrics.currentLineIndex
                 let shown = player.displayedPosition
-                let ok = shown < 1.5 && lock >= 0 && lock < 1.5 && player.lyrics.scrollTargetIsStart
-                report("previous", ok, "affiché \(String(format: "%.2f", shown)) s, écran verrouillé \(String(format: "%.2f", lock)) s, ligne \(line.map { "\($0 + 1)" } ?? "aucune"), paroles ramenées au début : \(player.lyrics.scrollTargetIsStart)")
+                let ok = shown < 1.5 && lock >= 0 && lock < 1.5 && player.lyrics.followTarget == .start && player.lyrics.resyncCount > resyncBefore
+                report("previous", ok, "affiché \(String(format: "%.2f", shown)) s, écran verrouillé \(String(format: "%.2f", lock)) s, ligne \(line.map { "\($0 + 1)" } ?? "aucune"), paroles recentrées au début : \(player.lyrics.followTarget == .start && player.lyrics.resyncCount > resyncBefore)")
             case "clear":
                 let before = player.queue.upcoming.count
                 player.clearQueue()

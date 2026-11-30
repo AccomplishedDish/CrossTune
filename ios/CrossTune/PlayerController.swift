@@ -593,8 +593,9 @@ final class PlayerController {
         guard let entry = queue.current, current != nil else { return }
         let target = max(0, min(seconds, duration))
         position = target
-        // La ligne de paroles suit tout de suite, sans attendre la fin du déplacement.
-        lyrics.update(positionSeconds: target)
+        // La ligne de paroles suit tout de suite, sans attendre la fin du déplacement, et la vue
+        // des paroles se recentre (au début du titre : tout en haut).
+        lyrics.seeked(to: target)
         // Après la fin, déplacer la barre relance la lecture depuis là (sinon AVPlayer reste en
         // pause : c'est le « déplacement qui ne reprend pas » mesuré pendant le diagnostic).
         // L'intention est gardée (`resumeAfterSeek`) jusqu'à la fin du dernier déplacement : si un
@@ -627,6 +628,9 @@ final class PlayerController {
         // Pendant le chargement (adresse demandée à YouTube, ou piste pas encore prête), AVPlayer
         // ignorerait le déplacement et partirait de 0 : il attend que la piste soit prête
         // (`itemStatusChanged`).
+        // L'écran verrouillé aussi, sans attendre la fin du déplacement (qui peut prendre plusieurs
+        // secondes en 4G) : pendant ce temps, il montre la position visée.
+        updateNowPlaying()
         guard let item, ready else {
             log.notice("Déplacement n°\(request.number) mis de côté jusqu'à ce que la piste soit prête")
             return

@@ -84,6 +84,23 @@ struct LyricsModelTests {
         #expect(model.currentLineIndex == nil)
     }
 
+    /// « Précédent » qui revient au début : la vue des paroles doit revenir tout en haut et se
+    /// recentrer, même si la ligne en cours devient « aucune ».
+    @Test func unRetourAuDebutRameneLesParolesEnHaut() async throws {
+        let model = LyricsModel(fetch: { _ in synced([1_000, 4_000, 8_000]) })
+        model.load(for: song("a"))
+        try await waitUntil { model.state != .loading }
+        model.update(positionSeconds: 9)
+        #expect(model.followTarget == .line(2))
+        let before = model.resyncCount
+        model.seeked(to: 0)
+        #expect(model.followTarget == .start)
+        #expect(model.resyncCount == before + 1)
+        // Même ligne qu'avant (aucune) : un nouveau retour au début recentre quand même.
+        model.seeked(to: 0)
+        #expect(model.resyncCount == before + 2)
+    }
+
     @Test func lesParolesSontGardeesPourLaSession() async throws {
         var asked: [String] = []
         let model = LyricsModel(fetch: { item in

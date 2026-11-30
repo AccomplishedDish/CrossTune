@@ -69,6 +69,8 @@ private struct SyncedLyricsView: View {
     @State private var isFollowing = true
     @State private var resumeTask: Task<Void, Never>?
     static let pauseAfterScroll: Double = 4
+    /// L'espace avant la première ligne : où défiler au début du titre.
+    private static let topID = "début"
 
     var body: some View {
         let current = player.lyrics.currentLineIndex
@@ -77,7 +79,7 @@ private struct SyncedLyricsView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     // De l'espace avant la première ligne et après la dernière, pour qu'elles
                     // puissent elles aussi venir au centre.
-                    Color.clear.frame(height: 140)
+                    Color.clear.frame(height: 140).id(Self.topID)
                     ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { index, line in
                         LyricsLineRow(text: line.text, isCurrent: index == current, isPast: current.map { index < $0 } ?? false)
                             .id(index)
@@ -98,13 +100,16 @@ private struct SyncedLyricsView: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 6).onChanged { _ in userScrolled(proxy) }
             )
-            .onChange(of: current) { _, index in
-                guard isFollowing, let index else { return }
-                withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(index, anchor: .center) }
+            .onChange(of: player.lyrics.followTarget) { _, target in
+                guard isFollowing else { return }
+                withAnimation(.easeInOut(duration: 0.45)) { scroll(proxy, to: target) }
             }
-            .onAppear {
-                if let current { proxy.scrollTo(current, anchor: .center) }
+            // Un déplacement (« Précédent », barre, ligne touchée) : on recentre tout de suite,
+            // même pendant la pause du suivi après un défilement au doigt.
+            .onChange(of: player.lyrics.resyncCount) {
+                follow(proxy, to: player.lyrics.currentLineIndex)
             }
+            .onAppear { scroll(proxy, to: player.lyrics.followTarget) }
         }
         .mask(
             // Les bords haut et bas s'estompent, comme dans les lecteurs de musique d'Apple.
@@ -131,8 +136,15 @@ private struct SyncedLyricsView: View {
     private func follow(_ proxy: ScrollViewProxy, to index: Int?) {
         resumeTask?.cancel()
         isFollowing = true
-        guard let index else { return }
-        withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(index, anchor: .center) }
+        withAnimation(.easeInOut(duration: 0.45)) { scroll(proxy, to: index.map { .line($0) } ?? .start) }
+    }
+
+    /// Avant la première ligne, tout en haut ; sinon, la ligne en cours au centre.
+    private func scroll(_ proxy: ScrollViewProxy, to target: LyricsModel.FollowTarget) {
+        switch target {
+        case .start: proxy.scrollTo(Self.topID, anchor: .top)
+        case .line(let index): proxy.scrollTo(index, anchor: .center)
+        }
     }
 }
 

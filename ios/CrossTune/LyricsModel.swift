@@ -58,12 +58,19 @@ final class LyricsModel {
     private(set) var state: State = .idle
     /// La place de la ligne en cours dans les lignes synchronisées, ou nil.
     private(set) var currentLineIndex: Int?
+    /// Change à chaque déplacement dans le titre (barre, « Précédent », toucher d'une ligne,
+    /// écran verrouillé) : la vue des paroles se recentre alors tout de suite, même si l'utilisateur
+    /// les faisait défiler, ou si la ligne en cours n'a pas changé.
+    private(set) var resyncCount = 0
 
-    #if DEBUG
-    /// Provisoire (mesure) : la vue des paroles revient-elle au début quand il n'y a plus de ligne
-    /// en cours ? Aujourd'hui, non : elle ne défile que vers une ligne.
-    var scrollTargetIsStart: Bool { false }
-    #endif
+    /// Où la vue des paroles doit se placer.
+    enum FollowTarget: Equatable {
+        /// Le haut des paroles : on est avant la première ligne (début du titre).
+        case start
+        case line(Int)
+    }
+
+    var followTarget: FollowTarget { currentLineIndex.map { .line($0) } ?? .start }
 
     @ObservationIgnored private var videoId: String?
     @ObservationIgnored private var item: SearchResultItem?
@@ -143,6 +150,12 @@ final class LyricsModel {
         } else {
             log.info("Paroles : avant la première ligne (position \(positionSeconds, format: .fixed(precision: 2)) s)")
         }
+    }
+
+    /// Un déplacement à `positionSeconds` : la ligne en cours suit, et la vue se recentre.
+    func seeked(to positionSeconds: Double) {
+        update(positionSeconds: positionSeconds)
+        resyncCount += 1
     }
 
     private func show(_ found: Lyrics?, for item: SearchResultItem) {
