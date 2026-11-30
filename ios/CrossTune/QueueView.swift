@@ -45,7 +45,7 @@ struct QueueView: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Vider", systemImage: "trash", role: .destructive) { confirmsClear = true }
-                        .disabled(queue.entries.count <= 1 && !queue.hasRadio)
+                        .disabled(queue.entries.count <= 1)
                     // Comme EditButton, mais en français : EditButton prend la langue de l'iPhone
                     // quand l'app ne déclare pas de langue (« Edit » sur un iPhone en anglais).
                     Button(editMode.isEditing ? "Terminé" : "Modifier") {
@@ -57,7 +57,7 @@ struct QueueView: View {
             .confirmationDialog("Vider la file ?", isPresented: $confirmsClear, titleVisibility: .visible) {
                 Button("Vider la file", role: .destructive) { player.clearQueue() }
             } message: {
-                Text("Le titre en cours continue ; les autres titres et la radio sont retirés.")
+                Text("Le titre en cours continue ; les titres à venir sont retirés. La radio en proposera de nouveaux.")
             }
         }
     }

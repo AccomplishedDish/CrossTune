@@ -167,9 +167,10 @@ final class QueueModel {
         restoreCurrent(currentID)
     }
 
-    /// Vide la file : ne garde que le titre en cours (le son ne s'arrête pas) et arrête la radio.
+    /// Vide la file : ne garde que le titre en cours (le son ne s'arrête pas). La radio, elle,
+    /// continue : sa page suivante viendra remplir la file vidée (`needsMoreRadio`), et une page
+    /// déjà en route s'ajoute normalement.
     func clear() {
-        stopRadio()
         guard let current else {
             entries = []
             return
@@ -243,6 +244,10 @@ final class QueueModel {
         entries.append(contentsOf: added)
         return added.count
     }
+
+    #if DEBUG
+    func debugStopRadio() { stopRadio() }
+    #endif
 
     private func stopRadio() {
         radioGeneration += 1

@@ -2,6 +2,7 @@
 // CrossTune, portage iOS d'InterTune. Copyright (C) 2026 accomplished.
 
 import AVFoundation
+import MediaPlayer
 import OSLog
 import Shared
 import SwiftUI
@@ -171,6 +172,10 @@ struct SearchView: View {
                 try? await Task.sleep(for: .milliseconds(200))
             }
             if skipTo < player.queue.entries.count { player.jump(to: player.queue.entries[skipTo]) }
+        }
+        if let script = defaults.string(forKey: "bugScript") {
+            await runBugScript(script)
+            return
         }
         if let script = defaults.string(forKey: "stressScript") {
             await runStressScript(script)
@@ -342,6 +347,74 @@ extension SearchView {
                 """)
         }
         log.notice("Stress terminé : \(results.filter { $0 }.count)/\(results.count) contrôles OK")
+    }
+
+    /// Voir `runDebugScenarioIfAsked` (`-bugScript "pausetap previous clear end"`) : un scénario par
+    /// bug de lecture trouvé sur l'iPhone, chacun conclu par « Bug … : OK » ou « ÉCHEC » dans le
+    /// journal (catégorie `Stress`) :
+    /// - `pausetap` : pause, puis toucher un autre résultat : il doit jouer ;
+    /// - `previous` : à 60 s, « Précédent » : position, barre, écran verrouillé et paroles à 0 ;
+    /// - `clear` : « Vider » : les titres à venir partent, la radio en remet ;
+    /// - `end` : le titre en cours devient le dernier (radio arrêtée), saut à 5 s de la fin :
+    ///   la radio de ce titre doit se charger et la lecture continuer.
+    fileprivate func runBugScript(_ script: String) async {
+        let log = Logger(subsystem: "dev.accomplished.crosstune", category: "Stress")
+        func waitPlaying(atLeast seconds: Double = 3) async {
+            for _ in 0..<300 {
+                if player.status == .playing, player.position >= seconds { return }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        func report(_ name: String, _ ok: Bool, _ details: String) {
+            log.notice("Bug \(name, privacy: .public) : \(ok ? "OK" : "ÉCHEC", privacy: .public). \(details, privacy: .public)")
+        }
+        for _ in 0..<100 where player.queue.entries.count < 12 {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        for word in script.split(separator: " ") {
+            await waitPlaying()
+            switch word {
+            case "pausetap":
+                guard case .results(let items) = model.state, items.count > 2 else { return }
+                player.pause()
+                try? await Task.sleep(for: .seconds(1.5))
+                let other = items.first { $0.videoId != player.current?.videoId } ?? items[1]
+                player.playFromSearch(other)
+                try? await Task.sleep(for: .seconds(5))
+                let ok = player.current?.videoId == other.videoId && player.status == .playing && player.position > 1
+                report("pausetap", ok, "« \(player.current?.title ?? "?") », état \(player.status), position \(String(format: "%.1f", player.position)) s")
+            case "previous":
+                player.seek(to: 60)
+                await waitPlaying(atLeast: 61)
+                player.previous()
+                try? await Task.sleep(for: .milliseconds(700))
+                let lock = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double ?? -1
+                let line = player.lyrics.currentLineIndex
+                let shown = player.displayedPosition
+                let ok = shown < 1.5 && lock >= 0 && lock < 1.5 && player.lyrics.scrollTargetIsStart
+                report("previous", ok, "affiché \(String(format: "%.2f", shown)) s, écran verrouillé \(String(format: "%.2f", lock)) s, ligne \(line.map { "\($0 + 1)" } ?? "aucune"), paroles ramenées au début : \(player.lyrics.scrollTargetIsStart)")
+            case "clear":
+                let before = player.queue.upcoming.count
+                player.clearQueue()
+                let right = player.queue.upcoming.count
+                try? await Task.sleep(for: .seconds(6))
+                let after = player.queue.upcoming.count
+                let ok = right == 0 && after > 0 && player.queue.hasRadio
+                report("clear", ok, "à venir : \(before) avant, \(right) juste après, \(after) 6 s après ; radio \(player.queue.hasRadio ? "active" : "arrêtée")")
+            case "end":
+                player.next()
+                await waitPlaying()
+                player.debugMakeCurrentTheLastTrack()
+                let last = player.current
+                player.seek(to: player.duration - 5)
+                try? await Task.sleep(for: .seconds(15))
+                let ok = player.current?.videoId != last?.videoId && player.status == .playing && player.queue.hasNext
+                report("end", ok, "après « \(last?.title ?? "?") » : « \(player.current?.title ?? "?") », état \(player.status), \(player.queue.upcoming.count) à venir")
+            default:
+                break
+            }
+        }
+        log.notice("Scénarios terminés")
     }
 
     /// Voir `runDebugScenarioIfAsked` (`-skipScript`).

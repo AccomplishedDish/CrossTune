@@ -59,6 +59,12 @@ final class LyricsModel {
     /// La place de la ligne en cours dans les lignes synchronisées, ou nil.
     private(set) var currentLineIndex: Int?
 
+    #if DEBUG
+    /// Provisoire (mesure) : la vue des paroles revient-elle au début quand il n'y a plus de ligne
+    /// en cours ? Aujourd'hui, non : elle ne défile que vers une ligne.
+    var scrollTargetIsStart: Bool { false }
+    #endif
+
     @ObservationIgnored private var videoId: String?
     @ObservationIgnored private var item: SearchResultItem?
     /// Les débuts des lignes, en ms (synchronisées seulement).

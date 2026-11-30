@@ -205,7 +205,29 @@ struct QueueModelTests {
         queue.clear()
         #expect(ids(queue) == ["b"])
         #expect(queue.currentIndex == 0)
-        #expect(!queue.hasRadio)
+    }
+
+    @Test func viderGardeLaRadioQuiRemplitDeNouveauLaFile() async throws {
+        // La page de la radio attend que le test la libère : « Vider » arrive pendant qu'elle est en route.
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let queue = QueueModel(
+            fetchRadio: { _ in
+                for await _ in gate { break }
+                return RadioPage(items: [song("r1"), song("r2")], continuation: nil)
+            },
+            fetchMoreRadio: { _ in RadioPage(items: [], continuation: nil) }
+        )
+        queue.start(with: song("a"))
+        ["b", "c"].forEach { queue.append(song($0)) }
+        let radio = Task { try await queue.startRadio(for: song("a")) }
+        while !queue.isLoadingRadio { await Task.yield() }
+        queue.clear()
+        #expect(ids(queue) == ["a"])
+        // La radio n'est pas arrêtée : sa page arrive et remplit la file vidée.
+        #expect(queue.hasRadio)
+        open.yield()
+        #expect(try await radio.value == 2)
+        #expect(ids(queue) == ["a", "r1", "r2"])
     }
 
     @Test func laRadioRemplitLaFinDeFileEtSArreteSansJetonDeSuite() async throws {

@@ -190,10 +190,10 @@ final class PlayerController {
         queueChanged()
     }
 
-    /// « Vider la file » : ne garde que le titre en cours.
+    /// « Vider la file » : ne garde que le titre en cours ; la radio continue de remplir la file.
     func clearQueue() {
-        radioTask?.cancel()
         queue.clear()
+        log.notice("File vidée : radio \(self.queue.hasRadio ? "gardée" : "absente", privacy: .public)")
         queueChanged()
     }
 
@@ -528,6 +528,17 @@ final class PlayerController {
     #if DEBUG
     /// La position d'AVPlayer lui-même, pour les contrôles des scripts Debug.
     var avPlayerSeconds: Double { player.currentTime().seconds }
+
+    /// `-bugScript end` : le titre en cours devient le dernier de la file, sans radio (comme une
+    /// radio arrivée au bout de ses pages).
+    func debugMakeCurrentTheLastTrack() {
+        radioTask?.cancel()
+        queue.debugStopRadio()
+        let upcoming = queue.upcoming.indices
+        queue.remove(atOffsets: IndexSet(upcoming))
+        clearPrepared()
+        updateNowPlaying()
+    }
     #endif
 
     // MARK: - Déplacements et glissement
