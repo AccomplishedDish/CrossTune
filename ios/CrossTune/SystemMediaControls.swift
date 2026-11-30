@@ -25,14 +25,19 @@ final class SystemMediaControls {
     private weak var player: PlayerController?
     private let log = Logger(subsystem: "dev.accomplished.crosstune", category: "System")
     private var observers: [NSObjectProtocol] = []
-    /// La pochette déjà téléchargée, et l'adresse dont elle vient.
-    private var artwork: (url: String, value: MPMediaItemArtwork)?
+    /// La pochette déjà téléchargée, et la vidéo dont elle vient.
+    private var artwork: (videoId: String, value: MPMediaItemArtwork)?
     private var artworkTask: Task<Void, Never>?
+    /// La vidéo affichée sur l'écran verrouillé. C'est elle, et pas le titre, qui dit à qui va une
+    /// pochette arrivée en retard : deux titres peuvent porter le même nom (une reprise, un remix,
+    /// la même chanson deux fois dans la file avec deux pochettes d'album).
+    private(set) var displayedVideoId: String?
     /// Vrai si une interruption nous a mis en pause pendant une lecture : seul ce cas autorise la
     /// reprise automatique à la fin de l'interruption.
     private var pausedByInterruption = false
 
-    init(player: PlayerController) {
+    /// `player` est nil dans les tests : les commandes du système n'ont alors rien à commander.
+    init(player: PlayerController?) {
         self.player = player
         setUpRemoteCommands()
         observeAudioSession()
@@ -53,9 +58,11 @@ final class SystemMediaControls {
         commands.nextTrackCommand.isEnabled = item != nil && hasNext
         commands.previousTrackCommand.isEnabled = item != nil
         guard let item else {
+            displayedVideoId = nil
             center.nowPlayingInfo = nil
             return
         }
+        displayedVideoId = item.videoId
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: item.title,
             MPMediaItemPropertyArtist: item.artistsText,
@@ -68,11 +75,10 @@ final class SystemMediaControls {
             MPNowPlayingInfoPropertyPlaybackQueueCount: queueCount,
         ]
         if !item.albumName.isEmpty { info[MPMediaItemPropertyAlbumTitle] = item.albumName }
-        let artworkURL = item.thumbnailUrl(size: 720)
-        if let artwork, artwork.url == artworkURL {
+        if let artwork, artwork.videoId == item.videoId {
             info[MPMediaItemPropertyArtwork] = artwork.value
         } else {
-            loadArtwork(artworkURL)
+            loadArtwork(item.thumbnailUrl(size: 720), videoId: item.videoId)
         }
         center.nowPlayingInfo = info
         log.notice("""
@@ -83,23 +89,32 @@ final class SystemMediaControls {
             """)
     }
 
-    /// Télécharge la pochette, puis l'ajoute aux informations déjà affichées.
-    private func loadArtwork(_ urlString: String) {
+    /// Télécharge la pochette de `videoId`, puis l'ajoute aux informations déjà affichées.
+    private func loadArtwork(_ urlString: String, videoId: String) {
         artworkTask?.cancel()
         guard let url = URL(string: urlString) else { return }
         artworkTask = Task {
             guard let (data, _) = try? await URLSession.shared.data(from: url),
                   let image = UIImage(data: data), !Task.isCancelled else { return }
-            let value = Self.makeArtwork(image)
-            artwork = (urlString, value)
-            // La chanson a pu changer pendant le téléchargement : on ne touche qu'à la bonne.
-            let center = MPNowPlayingInfoCenter.default()
-            guard var info = center.nowPlayingInfo,
-                  info[MPMediaItemPropertyTitle] as? String == player?.current?.title else { return }
-            info[MPMediaItemPropertyArtwork] = value
-            center.nowPlayingInfo = info
-            log.notice("Écran verrouillé : pochette ajoutée (\(Int(image.size.width)) × \(Int(image.size.height)))")
+            artworkArrived(Self.makeArtwork(image), for: videoId, size: image.size)
         }
+    }
+
+    /// Une pochette téléchargée : gardée pour `videoId`, et affichée seulement si l'écran verrouillé
+    /// montre encore cette vidéo (la chanson a pu changer pendant le téléchargement). Renvoie vrai si
+    /// elle a été affichée. `internal` pour les tests (SystemMediaControlsTests.swift).
+    @discardableResult
+    func artworkArrived(_ value: MPMediaItemArtwork, for videoId: String, size: CGSize = .zero) -> Bool {
+        artwork = (videoId, value)
+        let center = MPNowPlayingInfoCenter.default()
+        guard videoId == displayedVideoId, var info = center.nowPlayingInfo else {
+            log.notice("Écran verrouillé : pochette de \(videoId, privacy: .public) arrivée trop tard (affiché : \(self.displayedVideoId ?? "-", privacy: .public)), ignorée")
+            return false
+        }
+        info[MPMediaItemPropertyArtwork] = value
+        center.nowPlayingInfo = info
+        log.notice("Écran verrouillé : pochette ajoutée (\(Int(size.width)) × \(Int(size.height)))")
+        return true
     }
 
     /// `nonisolated` : le système demande l'image depuis un fil quelconque. Si ce code appartenait
