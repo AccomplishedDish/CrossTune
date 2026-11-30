@@ -29,8 +29,7 @@ import kotlinx.coroutines.sync.withLock
  *    PoToken, mais VISIONOS en est exempté (docs/reference-youtube/403-visionos.md).
  * 3. Si VISIONOS est refusé, on essaie ses deux autres « identités » (même client, autre
  *    User-Agent), puis IOS, puis en dernier recours le client web (WebClient.kt, étape 10 :
- *    adresse déchiffrée par QuickJS et PoToken de BotGuard). Ce dernier est coupé pour l'instant,
- *    sauf avec le réglage Debug : voir [WEB_CLIENT_IN_CHAIN].
+ *    adresse déchiffrée par QuickJS et PoToken de BotGuard), voir [WEB_CLIENT_IN_CHAIN].
  * 4. Chaque adresse est vérifiée avant d'être donnée au lecteur (voir [StreamResolver.check]).
  *
  * Seul l'audio MP4/AAC est retenu : AVPlayer ne lit pas le conteneur WebM (donc pas l'Opus).
@@ -118,14 +117,17 @@ fun installBotGuardPage(page: BotGuardPage?) {
 private var forceWebClient = false
 
 /**
- * Le client web en dernier recours, après IOS, pour tous les titres. **Coupé** tant que YouTube
- * refuse le PoToken fabriqué dans la WKWebView (30 nov. 2026 : l'adresse déchiffrée sert le début
- * du fichier puis 403, avec ou sans jeton ; voir docs/reference-youtube/potoken.md). Allumé, il
- * ne ferait qu'ajouter ~1 à 12 s, une WebView et QuickJS avant chaque échec. Le réglage Debug
- * « Forcer le client web » l'utilise quand même, pour tester. À passer à `true` le jour où
- * -forceWebClient joue un titre jusqu'au bout.
+ * Le client web en dernier recours, après IOS, pour tous les titres. **Allumé** depuis que son
+ * PoToken est accepté (30 nov. 2026, identité Safari cohérente : voir PoToken.kt).
+ *
+ * Décidé sur mesures (simulateur, build Debug ; docs/reference-youtube/potoken.md) : il ne coûte
+ * rien tant qu'un autre client sert (ni WebView, ni QuickJS, ni requête). Quand tous échouent, il
+ * ajoute ~12 s au premier titre (dont 9 s de premier déchiffrement, 2,4 s sur la JVM), ~1,5 s au
+ * deuxième, ~0,3 s ensuite, et ~0,7 à 3 s pour un titre que YouTube refuse aussi au client web ;
+ * en échange, la lecture continue le jour où VISIONOS est refusé. Le réglage Debug « Forcer le
+ * client web » l'utilise seul.
  */
-internal const val WEB_CLIENT_IN_CHAIN = false
+internal const val WEB_CLIENT_IN_CHAIN = true
 private var botGuardPage: BotGuardPage? = null
 
 /** L'ordre des clients, comme InterTune : VISIONOS, ses autres identités, puis IOS. */

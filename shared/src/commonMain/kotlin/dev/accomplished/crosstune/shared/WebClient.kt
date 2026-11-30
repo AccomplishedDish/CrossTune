@@ -28,8 +28,7 @@ import kotlinx.coroutines.sync.withLock
  * Le plan B de la lecture (étape 10) : le client web de YouTube Music, WEB_REMIX.
  *
  * Il ne sert que lorsque VISIONOS, ses variantes et IOS n'ont rien donné (ou avec le réglage Debug
- * « Forcer le client web », -forceWebClient). Pour l'instant, seulement avec le réglage : YouTube
- * refuse le PoToken (WEB_CLIENT_IN_CHAIN, Stream.kt). Il coûte bien plus cher qu'eux :
+ * « Forcer le client web », -forceWebClient). Il coûte bien plus cher qu'eux :
  * - ses adresses sont **chiffrées** : la signature (`s`) et le paramètre `n` doivent passer par des
  *   fonctions du script du lecteur web de YouTube (`base.js`, ~2,6 Mo). innertubex les exécute dans
  *   QuickJS, un petit moteur JavaScript embarqué, avec le solveur EJS de yt-dlp ;

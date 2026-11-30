@@ -94,6 +94,8 @@ Ce qui change par rapport à InterTune, et pourquoi :
 | requêtes OkHttp | requêtes Ktor/NSURLSession **sans cookie** (session éphémère) | aucun cookie de compte, ni reçu ni envoyé |
 | WebView gardée tant qu'elle sert | détruite après **5 min sans jeton demandé**, ou à la première erreur | la mémoire d'une WebView, pour un plan B rarement utilisé ; le jeton d'intégrité est perdu avec elle |
 | ponts `@JavascriptInterface` | `callAsyncJavaScript`, qui attend les promesses JavaScript | plus simple, pas de pont à sécuriser |
+| User-Agent d'un **Chrome** de bureau | User-Agent d'un **Safari** de bureau, pour la page **et** les requêtes BotGuard | la WKWebView est WebKit : déguisée en Chrome, son jeton est refusé (voir plus bas) |
+| défi de `jnn/v1/Create` seulement | `Create` par défaut, ou le défi de la page de lecture (chemin d'innertubex, `-poTokenChallenge WATCH_PAGE`) | les deux marchent ; le second est un secours si `Create` change |
 | essaie le jeton de la vidéo, de la session, puis aucun | jeton de la vidéo seulement (règle d'innertubex, `PoTokenBinding.VIDEO_ID`) | décision 1 : on suit l'extracteur d'innertubex |
 
 ## Ce qui reste fragile
@@ -104,8 +106,12 @@ Ce qui change par rapport à InterTune, et pourquoi :
   un drapeau de la page) : il faudrait alors changer de jeton sur l'adresse.
 - `WKWebView` exécute le code de Google sous l'adresse `https://www.youtube.com` (décision 3) ; il
   ne peut rien charger ni envoyer, et rien n'est gardé.
+- Le User-Agent Safari de bureau doit rester plausible : une version de Safari trop ancienne, ou
+  un jour une vérification plus fine du moteur, pourraient refaire refuser le jeton.
+- Le premier déchiffrement est long (9 à 10 s en Debug, simulateur et iPhone) : c'est le coût du
+  premier titre servi par le client web.
 
-## Résultat au simulateur (30 nov. 2026) : le jeton est refusé
+## Premier essai (30 nov. 2026) : le jeton est refusé
 
 Simulateur iPhone 17 (iOS 26.5), Wi-Fi du Mac, build Debug, `-forceWebClient YES`, recherche
 « daft punk harder better », puis la radio : 8 titres différents (`JhulBGMA7G4`, `ARfJ55bUAw0`,
@@ -158,11 +164,54 @@ Chromium sur la page `https://www.youtube.com/robots.txt` (banc d'essai `Harness
 - charger la page à une vraie adresse de youtube.com plutôt qu'un document local ;
 - essayer sur un iPhone réel (WebKit d'iOS, pas celui du simulateur sur macOS).
 
-En attendant, le client web n'est **pas** dans la chaîne automatique (`WEB_CLIENT_IN_CHAIN =
-false`, `Stream.kt`) : il n'ajouterait que du temps, une WebView et QuickJS avant chaque échec.
-Seul le réglage Debug « Forcer le client web » l'utilise.
+Le client web a d'abord été retiré de la chaîne automatique. L'iPhone a donné le même résultat
+(403, PoToken 857 ms, déchiffrement 10 s au 1er titre) : le blocage n'était pas propre au
+simulateur.
 
-## Mesures (simulateur, build Debug)
+## Deuxième essai (30 nov. 2026) : la cause était le User-Agent
+
+Essais au simulateur, dans l'ordre, avec les adresses exportées (`-dumpStreams`) et curl :
+
+| Essai | Défi | Identité (page et requêtes BotGuard) | Milieu et fin du fichier |
+|---|---|---|---|
+| 1. chemin d'innertubex | page de lecture (`WATCH_PAGE`) | Chrome/Windows | **403** |
+| 2. jeton du visiteur sur l'adresse | page de lecture | Chrome/Windows | **403** |
+| 3. identité WebKit mobile | page de lecture | Safari iOS | échec : `/watch` redirigé (302) vers m.youtube.com |
+| 4. identité WebKit de bureau, page à `…/robots.txt` | page de lecture | Safari macOS | **206** (jeton de la vidéo) ; 403 avec celui du visiteur |
+| 5. même chose, page à la racine youtube.com | page de lecture | Safari macOS | **206** |
+| 6. défi d'InterTune | `Create` | Safari macOS | **206** |
+
+**La cause** : la WKWebView est WebKit, mais elle se présentait (comme dans InterTune, où c'est
+vrai) en Chrome sous Windows, et les requêtes Create/GenerateIT aussi. BotGuard voit le vrai
+moteur ; le jeton qu'il signe ne correspond pas à l'identité annoncée, et googlevideo.com le traite
+comme absent. Au premier essai, l'identité WebKit mobile de la page n'était pas reprise par les
+requêtes BotGuard (restées Chrome) : toujours incohérent. Avec **un Safari de bureau partout**,
+le jeton est accepté, avec l'un ou l'autre défi. Le jeton **de la vidéo** est le bon (règle
+d'innertubex) ; celui du visiteur reste refusé. L'adresse `robots.txt` du banc d'essai n'est pas
+nécessaire.
+
+**Vérifié** (simulateur, `-forceWebClient`, défi Create) :
+
+- `-chainTracks 3` : trois titres du client web joués jusqu'à « Fin de lecture » (226,4 s,
+  241,5 s, 222,6 s), chacun enchaîné au suivant en 35, 66 et 32 ms ;
+- un titre lu en entier en temps réel (voir le journal de l'étape dans CLAUDE.md) ;
+- 7 fichiers téléchargés **en entier** avec curl et les mêmes en-têtes (3,5 à 5,2 Mo) : `Range:
+  bytes=0-` en 206 avec la taille exacte, et chaque tranche de 512 Kio en 206, aucun 403 ;
+- vérification du dernier octet par l'app : HTTP 206 sur chaque titre.
+
+**Choix du défi par défaut** (2 sessions neuves chacun) : `Create` fabrique le premier jeton en
+597 et 607 ms ; la page de lecture en 1 742 et 1 936 ms (elle télécharge ~1 Mo de HTML puis
+l'interpréteur). `Create` reste donc par défaut ; la page de lecture sert de secours
+(`-poTokenChallenge WATCH_PAGE`).
+
+**Retour dans la chaîne automatique** (`WEB_CLIENT_IN_CHAIN = true`), décidé sur mesures : le
+client web ne coûte rien tant qu'un autre client sert (ni WebView, ni QuickJS, ni requête). Quand
+tous ont échoué, il ajoute ~12 s au premier titre (build Debug), ~1,5 s au deuxième, ~0,3 s
+ensuite ; sur un titre que YouTube refuse aussi au client web (« Midnight City », `LOGIN_REQUIRED`
+pour tous les clients), il échoue en 0,7 à 3 s, sans déchiffrement. Sans lui, ces titres ne jouent
+pas du tout le jour où VISIONOS est refusé.
+
+## Mesures (simulateur, build Debug, premier essai ; le second donne les mêmes ordres de grandeur)
 
 Temps ajouté par le client web, du début de la demande à l'adresse vérifiée :
 

@@ -14,8 +14,8 @@ struct CrossTuneApp: App {
 
     init() {
         // La page BotGuard du client web (plan B de la lecture, étape 10). Rien n'est créé ici :
-        // la WebView ne naît qu'au premier PoToken demandé. Pour l'instant, cela n'arrive qu'avec
-        // le réglage Debug « Forcer le client web » (WEB_CLIENT_IN_CHAIN, Stream.kt).
+        // la WebView ne naît qu'au premier PoToken demandé, donc seulement si VISIONOS, ses
+        // variantes et IOS ont tous échoué (ou avec le réglage Debug « Forcer le client web »).
         installBotGuardPage(page: BotGuardWebPage())
         #if DEBUG
         // « Forcer le client web » (À propos → Debug, ou l'argument -forceWebClient YES).
