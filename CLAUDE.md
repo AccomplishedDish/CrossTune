@@ -255,6 +255,18 @@ le titre en cours est le dernier et qu'aucune radio ne peut plus en ajouter, la 
 est lancée (`needsRadioForCurrent`). Un titre ajouté après la fin de la file est joué. Chaque
 déplacement recentre les paroles (`LyricsModel.resyncCount`, `followTarget`). Argument Debug
 `-bugScript "pausetap previous clear end"` : un scénario par bug, conclu par « Bug … : OK ».
+« Vider » ne retire que les titres à venir (l'historique reste pour « Précédent ») ; la radio
+n'ajoute aucun titre déjà dans la file. Un titre qui ne démarre pas passe au suivant après 2 s
+(« Titre suivant… »), arrêt au 3e échec d'affilée (`FailureStreak`) ; un échec en pleine lecture
+garde « Réessayer ». La pochette de l'écran verrouillé est liée au videoId.
+
+**Démarrage d'un titre (correctif après l'étape 9).** `StartupGate.swift` (testé par
+`StartupTests.swift`, qui injecte de fausses fonctions dans `PlayerController(queue:lyrics:fetchStream:)`) :
+du chargement d'un titre à son premier son (ou son échec), la radio et la préparation des autres
+titres attendent ; seules l'adresse et les paroles passent. Le titre précédent reste prêt (piste
+gardée en le quittant), en plus des 3 suivants. `-skipScript "prev"` mesure « Précédent » ; le
+premier titre est mesuré aussi (« Saut n°1 (Recherche…) »). Mesures :
+`docs/reference-youtube/lecture-ios.md`, « Démarrage depuis la recherche et « Précédent » ».
 
 **Récupérer les journaux de l'iPhone** (par exemple quand un déplacement échoue) : les messages
 du lecteur sont au niveau `notice` ou `error`, qu'iOS garde un moment (de quelques heures à un jour
@@ -372,7 +384,19 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   l'adresse est déjà prête) : il démarre toujours.
 - [ ] (Lecture) « Précédent » après 3 s, paroles ouvertes et défilées au doigt : barre, temps,
   écran verrouillé et paroles reviennent au début aussitôt, même en 4G.
-- [ ] (Lecture) « Vider » la file : la radio la remplit de nouveau dans les secondes qui suivent.
+- [ ] (Lecture) « Vider » la file : la radio la remplit de nouveau dans les secondes qui suivent,
+  et « Précédent » au début d'un titre revient encore au titre joué avant.
+- [ ] (Démarrage) En 4G puis en Wi-Fi, toucher un titre de la recherche : premier son en moins
+  d'1 s en Wi-Fi (journal « Saut n°… (Recherche…) : premier son en X ms ») ; la radio arrive
+  ensuite (« Titre démarré : travail mis de côté lancé »).
+- [ ] (Démarrage) « Suivant » puis « Précédent » dans les 3 s : le titre d'avant repart en moins
+  d'une demi-seconde (« Saut n°… (Précédent…) », « piste préparée »), en 4G aussi.
+- [ ] (Échec) Mode avion, toucher un titre jamais joué de la file : « Titre suivant… », puis au plus
+  deux sauts et « 3 titres de suite n'ont pas pu être lus : lecture arrêtée » ; le réseau revenu,
+  « Réessayer » relance.
+- [ ] (Écran verrouillé) Enchaîner deux titres de même nom (une reprise) : chacun garde sa pochette.
+- [ ] (Radio) Lancer un titre, ajouter à la main un titre que la radio proposerait : il n'apparaît
+  pas une seconde fois quand la radio remplit la file.
 - [ ] (Lecture) Écran verrouillé, jouer le dernier titre d'une file faite à la main (« Lire
   ensuite » sur une file vide) : la radio de ce titre se charge et la lecture continue sans arrêt.
 - [ ] (Étape 9) En mode avion, ouvrir les paroles d'un nouveau titre : « Paroles indisponibles »,
@@ -543,3 +567,12 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   « Vider » arrêtait la radio ; rien après le dernier titre ; paroles pas ramenées au début par
   « Précédent » ; titre touché resté en pause (AVPlayer signale « en pause » au remplacement de la
   piste). Aussi : titre ajouté après la fin de la file joué ; toucher le titre en cours fini le relance.
+- **Démarrage et petits bugs** (29 nov. 2026), retour de l'iPhone : premier titre et « Précédent »
+  lents. Causes : la radio partait avant l'adresse du son (depuis dcb2c9dcb) et les 3 suivants se
+  préparaient au signal « lecture » d'AVPlayer, qui précède la piste prête (`playImmediately`) ;
+  « Précédent » n'était jamais préparé. Simulateur, premier titre : 0,7-3,1 s (8,6 s une fois avant
+  les 7 commits) → 0,7-1,5 s (le simulateur télécharge tout le fichier) ; « Précédent » : 0,3-1,3 s →
+  0,18-0,19 s. `StartupGate`, titre précédent gardé prêt, test `PlayerStartupTests`. Puis un commit
+  par bug : pochette par videoId, échec → suivant (3 au plus), « Vider » garde l'historique, radio
+  sans doublon de la file. 63 tests Swift ; `-bugScript` 4/4 et `-stressScript` 3/3 (avec
+  `-seekDelay 0.8`, qui ne ralentit que les déplacements, pas le chargement).
