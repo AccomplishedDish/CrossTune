@@ -175,16 +175,16 @@ final class QueueModel {
         restoreCurrent(currentID)
     }
 
-    /// Vide la file : ne garde que le titre en cours (le son ne s'arrête pas). La radio, elle,
+    /// Vide la file : retire les titres à venir. Le titre en cours (le son ne s'arrête pas) et les
+    /// titres déjà joués restent, pour que « Précédent » y revienne encore. La radio, elle,
     /// continue : sa page suivante viendra remplir la file vidée (`needsMoreRadio`), et une page
     /// déjà en route s'ajoute normalement.
     func clear() {
-        guard let current else {
+        guard let currentIndex else {
             entries = []
             return
         }
-        entries = [current]
-        currentIndex = 0
+        entries.removeSubrange((currentIndex + 1)...)
     }
 
     /// Passe au titre suivant. Renvoie nil en fin de file (le titre en cours ne change pas).

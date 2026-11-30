@@ -251,7 +251,8 @@ final class PlayerController {
         queueChanged()
     }
 
-    /// « Vider la file » : ne garde que le titre en cours ; la radio continue de remplir la file.
+    /// « Vider la file » : retire les titres à venir (les titres joués restent, pour « Précédent ») ;
+    /// la radio continue de remplir la file.
     func clearQueue() {
         queue.clear()
         log.notice("File vidée : radio \(self.queue.hasRadio ? "gardée" : "absente", privacy: .public)")

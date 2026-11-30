@@ -197,14 +197,20 @@ struct QueueModelTests {
         #expect(makeQueue().advance() == nil)
     }
 
-    @Test func viderNeGardeQueLeTitreEnCours() {
+    /// « Vider » retire les titres à venir, mais garde le titre en cours et ceux déjà joués :
+    /// « Précédent » doit encore y revenir.
+    @Test func viderGardeLHistoriquePourPrecedent() {
         let queue = makeQueue()
         queue.start(with: song("a"))
-        ["b", "c"].forEach { queue.append(song($0)) }
+        ["b", "c", "d"].forEach { queue.append(song($0)) }
+        _ = queue.advance()
         _ = queue.advance()
         queue.clear()
-        #expect(ids(queue) == ["b"])
-        #expect(queue.currentIndex == 0)
+        #expect(ids(queue) == ["a", "b", "c"])
+        #expect(queue.current?.item.videoId == "c")
+        #expect(!queue.hasNext)
+        #expect(queue.previous(position: 0) == .play(queue.entries[1]))
+        #expect(queue.current?.item.videoId == "b")
     }
 
     @Test func viderGardeLaRadioQuiRemplitDeNouveauLaFile() async throws {
