@@ -38,3 +38,24 @@ enum PlaybackRules {
         }
     }
 }
+
+/// Les titres qui échouent de suite au démarrage (adresse introuvable, piste illisible) : chacun
+/// passe tout seul au suivant, mais au 3e échec d'affilée la lecture s'arrête, pour ne pas
+/// parcourir toute la file quand c'est le réseau ou YouTube qui ne répond plus. Testé par
+/// CrossTuneTests/PlaybackRulesTests.swift.
+struct FailureStreak {
+    static let limit = 3
+    /// Le nombre d'échecs d'affilée.
+    private(set) var count = 0
+
+    /// Un titre n'a pas pu démarrer. Vrai : passer au suivant (s'il y en a un).
+    mutating func trackFailed() -> Bool {
+        count += 1
+        return count < Self.limit
+    }
+
+    /// Un titre a joué, ou l'utilisateur a choisi lui-même un titre : on repart de zéro.
+    mutating func reset() {
+        count = 0
+    }
+}

@@ -32,3 +32,23 @@ struct PlaybackRulesTests {
         #expect(PlaybackRules.status(after: .waitingToPlayAtSpecifiedRate, current: .playing, intendsToPlay: true) == .loading)
     }
 }
+
+struct FailureStreakTests {
+    /// Deux échecs de suite passent au suivant, le troisième arrête : pas de boucle sur une file
+    /// entière de titres illisibles.
+    @Test func troisEchecsDeSuiteArretent() {
+        var streak = FailureStreak()
+        let first = streak.trackFailed(), second = streak.trackFailed(), third = streak.trackFailed()
+        #expect(first && second && !third)
+    }
+
+    @Test func unTitreQuiJoueRemetLeCompteAZero() {
+        var streak = FailureStreak()
+        _ = streak.trackFailed()
+        _ = streak.trackFailed()
+        streak.reset()
+        let again = streak.trackFailed()
+        #expect(again)
+        #expect(streak.count == 1)
+    }
+}

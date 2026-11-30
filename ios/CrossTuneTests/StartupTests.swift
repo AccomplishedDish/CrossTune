@@ -134,3 +134,36 @@ struct StartupGateTests {
         #expect(r11.isEmpty)
     }
 }
+
+@MainActor
+struct PlayerFailureTests {
+    /// Cinq titres dont aucun ne se lit : la lecture passe seule au 2e puis au 3e, et s'arrête là
+    /// (3 échecs de suite), sans boucler.
+    @Test func unTitreEnEchecPasseAuSuivantSansBoucler() async throws {
+        let log = CallLog()
+        struct Refus: Error {}
+        let player = makePlayer(log) { _ in throw Refus() }
+        player.failureSkipDelay = .milliseconds(20)
+        for id in ["a", "b", "c", "d", "e"] { player.addToQueue(song(id)) }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(player.current?.videoId == "c")
+        if case .failed = player.status {} else { Issue.record("état \(player.status), échec attendu") }
+        #expect(player.failureNotice?.contains("lecture arrêtée") == true)
+        // Toujours arrêté un peu plus tard.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(player.current?.videoId == "c")
+    }
+
+    /// « Suivant » touché par l'utilisateur après l'arrêt : un nouvel échec passe de nouveau au suivant.
+    @Test func unChoixDeLUtilisateurRemetLeCompteAZero() async throws {
+        let log = CallLog()
+        struct Refus: Error {}
+        let player = makePlayer(log) { _ in throw Refus() }
+        player.failureSkipDelay = .milliseconds(20)
+        for id in ["a", "b", "c", "d", "e"] { player.addToQueue(song(id)) }
+        try await Task.sleep(for: .milliseconds(600))
+        player.next()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(player.current?.videoId == "e")
+    }
+}

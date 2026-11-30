@@ -62,6 +62,10 @@ final class PlayerController {
     /// La position à afficher : celle du doigt pendant un glissement, sinon celle de la lecture.
     var displayedPosition: Double { scrubPosition ?? position }
 
+    /// Ce qui suit un échec, sous le message d'erreur : « Titre suivant… », ou l'arrêt après
+    /// plusieurs échecs de suite. nil sinon.
+    private(set) var failureNotice: String?
+
     private var hasFailed: Bool {
         if case .failed = status { return true }
         return false
@@ -117,6 +121,14 @@ final class PlayerController {
     @ObservationIgnored private var loadStartPosition: Double = 0
     /// La place de la file du titre qu'on charge ou qu'on joue.
     @ObservationIgnored private var currentEntryID: UUID?
+    /// Les échecs de suite au démarrage, et le passage automatique au titre suivant (PlaybackRules.swift).
+    @ObservationIgnored private var failures = FailureStreak()
+    @ObservationIgnored private var failureSkipTask: Task<Void, Never>?
+    /// Un titre a échoué alors qu'aucun ne le suivait encore : on passera au premier qui arrive
+    /// (la radio, partie au moment de l'échec, ou un titre ajouté).
+    @ObservationIgnored private var skipWhenNextArrives = false
+    /// Le temps de lire le message d'échec avant de passer au suivant (court dans les tests).
+    @ObservationIgnored var failureSkipDelay: Duration = .seconds(2)
     /// La fonction Kotlin `streamUrl` (shared/…/Stream.kt), remplaçable dans les tests.
     @ObservationIgnored private let fetchStream: @MainActor (String) async throws -> AudioStream
 
@@ -157,6 +169,7 @@ final class PlayerController {
     /// `next` ne passent pas avant l'adresse du son. `willStartRadio` note tout de suite qu'elle est
     /// due, pour que `needsRadioForCurrent` n'en réclame pas une seconde.
     func playFromSearch(_ item: SearchResultItem) {
+        failures.reset()
         clearPrepared()
         radioTask?.cancel()
         gate.forgetWaiting()
@@ -170,6 +183,7 @@ final class PlayerController {
     /// « Lire ensuite » (appui long sur un résultat). Si rien ne joue, le titre est lancé.
     func playNext(_ item: SearchResultItem) {
         let wasEmpty = queue.current == nil
+        if wasEmpty { failures.reset() }
         let entry = queue.playNext(item)
         log.notice("File : « \(item.title, privacy: .public) » à lire ensuite")
         if wasEmpty { load(entry) } else { queueChanged() }
@@ -178,6 +192,7 @@ final class PlayerController {
     /// « Ajouter à la file » (appui long sur un résultat). Si rien ne joue, le titre est lancé.
     func addToQueue(_ item: SearchResultItem) {
         let wasEmpty = queue.current == nil
+        if wasEmpty { failures.reset() }
         let entry = queue.append(item)
         log.notice("File : « \(item.title, privacy: .public) » ajouté")
         if wasEmpty { load(entry) } else { queueChanged() }
@@ -185,14 +200,21 @@ final class PlayerController {
 
     /// Bouton « Suivant » (app, écran verrouillé, écouteurs).
     func next() {
+        failures.reset()
+        skipToNext("Suivant")
+    }
+
+    /// Passe au titre suivant de la file ; `trigger` nomme la cause dans le journal.
+    private func skipToNext(_ trigger: String) {
         guard let entry = queue.advance() else { return }
-        log.notice("Suivant : « \(entry.item.title, privacy: .public) »")
-        beginSkip("Suivant", entry)
+        log.notice("\(trigger, privacy: .public) : « \(entry.item.title, privacy: .public) »")
+        beginSkip(trigger, entry)
         load(entry)
     }
 
     /// Bouton « Précédent » : au début du titre si on a dépassé 3 s, sinon au titre précédent.
     func previous() {
+        failures.reset()
         let now = status == .ended ? duration : position
         switch queue.previous(position: now) {
         case .restart:
@@ -207,6 +229,7 @@ final class PlayerController {
 
     /// Toucher une ligne de l'écran de la file.
     func jump(to entry: QueueEntry) {
+        failures.reset()
         // Le titre en cours : s'il est fini ou en échec, le toucher le relance (sinon rien à faire).
         if entry == queue.current {
             if status == .ended || hasFailed { resume() }
@@ -246,6 +269,7 @@ final class PlayerController {
             next()
             return
         }
+        if skipAfterFailureIfWaiting() { return }
         updateNowPlaying()
         refillRadioIfNeeded()
         prepareUpcoming()
@@ -258,6 +282,7 @@ final class PlayerController {
     /// Le titre a démarré (premier son), ou a échoué : le travail mis de côté pendant son démarrage part.
     private func trackStarted() {
         guard gate.isStarting else { return }
+        if !hasFailed { failures.reset() }
         let work = gate.trackStarted()
         if !work.isEmpty {
             log.notice("Titre démarré : travail mis de côté lancé (\(work.count))")
@@ -328,6 +353,7 @@ final class PlayerController {
     /// Des titres viennent d'arriver : si la file était finie en les attendant, on continue.
     private func radioArrived() {
         updateNowPlaying()
+        if skipAfterFailureIfWaiting() { return }
         if status == .ended, queue.hasNext {
             log.notice("La radio a rempli la file après la fin : on continue")
             next()
@@ -514,6 +540,10 @@ final class PlayerController {
         loadTask?.cancel()
         loadNumber += 1
         let number = loadNumber
+        failureSkipTask?.cancel()
+        failureSkipTask = nil
+        skipWhenNextArrives = false
+        failureNotice = nil
         keepLeavingTrack(for: queue.current?.id)
         currentEntryID = queue.current?.id
         gate.trackLoading()
@@ -621,6 +651,8 @@ final class PlayerController {
             // `seek` relance la lecture quand la chanson était finie.
             seek(to: 0)
         case .failed:
+            // « Réessayer » : un choix de l'utilisateur, les échecs repartent de zéro.
+            failures.reset()
             reload(from: position)
         case .idle, .playing, .loading:
             break
@@ -881,6 +913,7 @@ final class PlayerController {
     }
 
     private func fail(_ message: String) {
+        let duringStartup = gate.isStarting
         log.error("Échec : \(message, privacy: .public)")
         intendsToPlay = false
         status = .failed(message)
@@ -890,6 +923,45 @@ final class PlayerController {
         if let current { forgetStreamUrl(videoId: current.videoId) }
         // Le titre ne démarrera pas : la radio et les préparations n'ont plus à l'attendre.
         trackStarted()
+        // Un titre qui n'a pas pu démarrer passe au suivant. Un échec en pleine lecture (réseau
+        // perdu) reste affiché : « Réessayer » reprend à la même position, sans sauter de titre.
+        if duringStartup { startupFailed() }
+    }
+
+    /// Après l'échec du démarrage d'un titre : le suivant dans `failureSkipDelay` (le temps de
+    /// lire le message), sauf au 3e échec d'affilée (FailureStreak).
+    private func startupFailed() {
+        guard failures.trackFailed() else {
+            failureNotice = "\(FailureStreak.limit) titres de suite n'ont pas pu être lus : lecture arrêtée"
+            log.error("\(FailureStreak.limit) échecs de suite : on ne passe plus au titre suivant")
+            return
+        }
+        guard queue.hasNext else {
+            // La radio (lancée à l'échec) ou un ajout donnera peut-être un titre suivant.
+            skipWhenNextArrives = true
+            return
+        }
+        scheduleSkipAfterFailure()
+    }
+
+    private func scheduleSkipAfterFailure() {
+        failureNotice = "Titre suivant…"
+        let entryID = queue.current?.id
+        failureSkipTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: self.failureSkipDelay)
+            // Rien n'a changé entre-temps (l'utilisateur n'a ni réessayé ni choisi un autre titre).
+            guard !Task.isCancelled, self.hasFailed, self.queue.current?.id == entryID else { return }
+            self.skipToNext("Après un échec (\(self.failures.count) de suite)")
+        }
+    }
+
+    /// Un titre suivant vient d'arriver après un échec sans suivant : on y passe. Vrai si c'est fait.
+    private func skipAfterFailureIfWaiting() -> Bool {
+        guard skipWhenNextArrives, hasFailed, queue.hasNext else { return false }
+        skipWhenNextArrives = false
+        scheduleSkipAfterFailure()
+        return true
     }
 
     // MARK: - Session audio

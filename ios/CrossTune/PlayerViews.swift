@@ -51,7 +51,9 @@ struct MiniPlayerView: View {
     }
 
     private func subtitle(for item: SearchResultItem) -> String {
-        if case .failed = player.status { return "Lecture impossible : toucher pour les détails" }
+        if case .failed = player.status {
+            return player.failureNotice.map { "Lecture impossible. \($0)" } ?? "Lecture impossible : toucher pour les détails"
+        }
         return item.artistsText
     }
 }
@@ -168,7 +170,12 @@ struct NowPlayingView: View {
         case .ended:
             Text("Fin de la chanson").font(.footnote).foregroundStyle(.secondary)
         case .failed(let message):
-            Text(message).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+            VStack(spacing: 2) {
+                Text(message).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+                if let notice = player.failureNotice {
+                    Text(notice).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+            }
         default:
             // Le client YouTube qui a fourni le flux, discret, utile pour le diagnostic.
             Text(player.clientName.map { "Flux : \($0)" } ?? " ")
