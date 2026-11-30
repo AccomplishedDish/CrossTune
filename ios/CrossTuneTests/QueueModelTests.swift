@@ -236,6 +236,20 @@ struct QueueModelTests {
         #expect(ids(queue) == ["a", "r1", "r2"])
     }
 
+    /// La radio ne propose pas un titre déjà dans la file : ni un titre choisi à la main, ni un titre
+    /// déjà joué, ni deux fois le même dans sa page.
+    @Test func laRadioNeProposePasUnTitreDejaDansLaFile() async throws {
+        let queue = QueueModel(
+            fetchRadio: { _ in RadioPage(items: [song("b"), song("r1"), song("a"), song("r1"), song("r2")], continuation: nil) },
+            fetchMoreRadio: { _ in RadioPage(items: [], continuation: nil) }
+        )
+        queue.start(with: song("a"))
+        queue.append(song("b"))
+        let added = try await queue.startRadio(for: song("a"))
+        #expect(added == 2)
+        #expect(ids(queue) == ["a", "b", "r1", "r2"])
+    }
+
     @Test func auDernierTitreSansRadioLaRadioDeCeTitreEstDemandee() async throws {
         var asked: [String] = []
         let queue = QueueModel(

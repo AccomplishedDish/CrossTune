@@ -359,6 +359,9 @@ final class PlayerController {
             log.notice("La radio a rempli la file après la fin : on continue")
             next()
         } else {
+            // Une page dont tous les titres étaient déjà dans la file n'ajoute rien : la suivante
+            // est demandée tout de suite s'il reste peu de titres.
+            refillRadioIfNeeded()
             prepareUpcoming()
         }
     }

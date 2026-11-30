@@ -264,7 +264,12 @@ final class QueueModel {
         // Pendant l'attente, la file a pu être remplacée ou vidée : cette page ne la concerne plus.
         guard generation == radioGeneration else { return 0 }
         radioContinuation = page.continuation
-        let added = page.items.map { QueueEntry(item: $0, fromRadio: true) }
+        // Pas de titre déjà dans la file (choisi à la main, déjà joué, ou donné par une page
+        // précédente) : la radio de Kotlin n'écarte que ses propres doublons, pas ceux de la file.
+        var known = Set(entries.map(\.item.videoId))
+        let added = page.items
+            .filter { known.insert($0.videoId).inserted }
+            .map { QueueEntry(item: $0, fromRadio: true) }
         entries.append(contentsOf: added)
         return added.count
     }
