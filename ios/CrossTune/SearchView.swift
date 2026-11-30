@@ -59,8 +59,7 @@ struct SearchView: View {
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .onSubmit(of: .search) { model.search() }
-        // Relancée (et la précédente annulée) à chaque changement du texte.
-        .task(id: model.query) { await model.loadSuggestions(for: model.query) }
+        // Les suggestions suivent `model.query` d'elles-mêmes (attente, annulation, cache : SearchModel).
         .task { await runDebugScenarioIfAsked() }
         // Mesure du lancement : l'heure de la première apparition, puis du premier écran interactif.
         .onAppear { Launch.firstScreenAppeared() }
