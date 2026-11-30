@@ -156,9 +156,9 @@ final class PlayerController {
         self.queue = queue ?? QueueModel()
         self.lyrics = lyrics ?? LyricsModel()
         self.fetchStream = fetchStream
-        configureAudioSession()
-        observePlayer()
-        system = SystemMediaControls(player: self)
+        Launch.step("lecteur : catégorie de la session audio") { configureAudioSession() }
+        Launch.step("lecteur : observateurs d'AVPlayer") { observePlayer() }
+        system = Launch.step("lecteur : commandes du système") { SystemMediaControls(player: self) }
     }
 
     // MARK: - File d'attente

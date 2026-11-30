@@ -62,6 +62,11 @@ struct SearchView: View {
         // Relancée (et la précédente annulée) à chaque changement du texte.
         .task(id: model.query) { await model.loadSuggestions(for: model.query) }
         .task { await runDebugScenarioIfAsked() }
+        // Mesure du lancement : l'heure de la première apparition, puis du premier écran interactif.
+        .onAppear { Launch.firstScreenAppeared() }
+        #if DEBUG || MEASURE
+        .task { await Fluidity.runIfAsked(model) }
+        #endif
     }
 
     /// Le contenu selon l'état du modèle.

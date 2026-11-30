@@ -2,6 +2,7 @@
 // CrossTune, portage iOS d'InterTune. Copyright (C) 2026 accomplished.
 
 import Observation
+import OSLog
 import Shared
 import SwiftUI
 
@@ -43,6 +44,10 @@ final class SearchModel {
     /// La recherche en cours, pour l'annuler si une autre commence avant qu'elle finisse.
     private var searchTask: Task<Void, Never>?
 
+    /// Le nombre de requêtes de suggestions parties vers YouTube (journal et mesures de saisie).
+    @ObservationIgnored private(set) var suggestionRequests = 0
+    @ObservationIgnored private let log = Logger(subsystem: "dev.accomplished.crosstune", category: "Search")
+
     /// Remplit la barre avec `text` (une suggestion touchée) et lance sa recherche.
     func search(_ text: String) {
         query = text
@@ -83,10 +88,20 @@ final class SearchModel {
         }
         do {
             try await Task.sleep(for: .milliseconds(250))
-            let found = try await searchSuggestions(query: text)
-            // Le texte a pu changer pendant l'attente : on n'affiche que des suggestions à jour.
-            if query.trimmingCharacters(in: .whitespacesAndNewlines) == text {
-                suggestions = found
+            suggestionRequests += 1
+            let number = suggestionRequests
+            let started = ContinuousClock.now
+            log.notice("Suggestions : requête n°\(number) pour « \(text, privacy: .public) »")
+            do {
+                let found = try await searchSuggestions(query: text)
+                log.notice("Suggestions : réponse n°\(number) en \(started.duration(to: .now).milliseconds) ms (\(found.count) suggestions)")
+                // Le texte a pu changer pendant l'attente : on n'affiche que des suggestions à jour.
+                if query.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+                    suggestions = found
+                }
+            } catch {
+                log.notice("Suggestions : requête n°\(number) \(Task.isCancelled ? "annulée" : "en échec", privacy: .public) après \(started.duration(to: .now).milliseconds) ms")
+                throw error
             }
         } catch {
             // Annulée ou en échec : les suggestions ne sont qu'une aide, on n'affiche pas d'erreur.
