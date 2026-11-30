@@ -4,6 +4,15 @@
 import AVFoundation
 import OSLog
 
+/// Ce que le lecteur demande à la session audio. Un protocole pour que les tests lui passent une
+/// fausse session, qu'ils activent quand ils le veulent (CrossTuneTests/SessionFirstTests.swift).
+protocol AudioSessionActivating: Sendable {
+    /// Règle la catégorie `.playback` (sans attendre).
+    func configure()
+    /// Active la session et revient **une fois la demande faite à iOS** : vrai si elle est active.
+    func activate() async -> Bool
+}
+
 /// La session audio de l'app (`AVAudioSession`), réglée **hors du fil principal**.
 ///
 /// Pourquoi : `setCategory` et `setActive` passent par le service audio d'iOS (un autre processus)
@@ -15,35 +24,29 @@ import OSLog
 /// une, dans l'ordre d'arrivée. La catégorie, demandée au lancement, est donc toujours réglée avant
 /// la première activation.
 ///
-/// L'activation n'est pas attendue avant `AVPlayer.play()` : si la lecture part avant, AVPlayer
-/// active lui-même la session de l'app (avec la catégorie déjà réglée). L'activation explicite
-/// reste utile pour reprendre la main après une interruption (appel, Siri), et elle est lancée dès
-/// le toucher d'un titre (`PlayerController.load`), pendant que l'adresse se charge : elle est
-/// terminée bien avant le premier son.
-final class AudioSession: @unchecked Sendable {
-    // @unchecked Sendable : `isActive` n'est lu et modifié que sur `queue`.
+/// **Règle** (régression trouvée sur l'iPhone, voir `SessionFirstStarter`) : `activate()` est
+/// attendue avant chaque `AVPlayer.play()`. iOS ne fait d'une app l'app « Lecture en cours »
+/// (écran verrouillé, Dynamic Island, Centre de contrôle) que si sa session `.playback` est active
+/// quand le son démarre ; lancer AVPlayer pendant que l'activation est encore en route sur la file
+/// ne suffit pas. Et l'activation est redemandée à chaque lecture, sans se fier à un « déjà
+/// active » gardé de notre côté : iOS peut désactiver la session sans nous prévenir (app suspendue
+/// en pause, par exemple), et un `setActive(true)` sur une session déjà active ne coûte presque rien.
+final class AudioSession: AudioSessionActivating, @unchecked Sendable {
+    // @unchecked Sendable : aucun état modifiable ; tout passe par `queue`.
 
     static let shared = AudioSession()
 
     private let queue = DispatchQueue(label: "dev.accomplished.crosstune.audio-session", qos: .userInitiated)
     private let log = Logger(subsystem: "dev.accomplished.crosstune", category: "Player")
-    /// Vrai une fois la session activée par nous, faux après une interruption (iOS l'a alors
-    /// désactivée) : évite de redemander au service audio une activation déjà faite à chaque lecture.
-    private var isActive = false
 
     private init() {
-        let center = NotificationCenter.default
-        let session = AVAudioSession.sharedInstance()
-        // Début d'une interruption (appel, Siri, alarme) : iOS a désactivé la session. La pause et
-        // la reprise, elles, sont l'affaire de SystemMediaControls.
-        center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: nil) { [self] notification in
-            let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            if type == AVAudioSession.InterruptionType.began.rawValue { markInactive() }
-        }
-        // Rare : le service audio d'iOS a redémarré. La session est à refaire entièrement.
-        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil) { [self] _ in
+        // Rare : le service audio d'iOS a redémarré. La session est à refaire entièrement ; la
+        // prochaine lecture la réactivera.
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: AVAudioSession.sharedInstance(), queue: nil
+        ) { [self] _ in
             log.error("Services audio redémarrés : session reconfigurée")
-            markInactive()
             configure()
         }
     }
@@ -63,25 +66,21 @@ final class AudioSession: @unchecked Sendable {
         }
     }
 
-    /// Prévient iOS qu'on va jouer du son (coupe la musique d'une autre app, par exemple). Avant
-    /// chaque lecture ; ne fait rien si la session est déjà active.
-    func activate() {
-        queue.async { [self] in
-            guard !isActive else { return }
-            let started = ContinuousClock.now
-            do {
-                try AVAudioSession.sharedInstance().setActive(true)
-                isActive = true
-                log.notice("Session audio : activée en \(started.duration(to: .now).preciseMilliseconds, format: .fixed(precision: 1)) ms (hors du fil principal)")
-            } catch {
-                log.error("Activation de la session audio : \(error.localizedDescription, privacy: .public)")
+    /// Prévient iOS qu'on va jouer du son (coupe la musique d'une autre app, par exemple). Le
+    /// travail se fait sur `queue` ; l'appelant attend (`await`) sans bloquer le fil principal.
+    func activate() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                let started = ContinuousClock.now
+                do {
+                    try AVAudioSession.sharedInstance().setActive(true)
+                    log.notice("Session audio : active en \(started.duration(to: .now).preciseMilliseconds, format: .fixed(precision: 1)) ms (hors du fil principal)")
+                    continuation.resume(returning: true)
+                } catch {
+                    log.error("Activation de la session audio : \(error.localizedDescription, privacy: .public)")
+                    continuation.resume(returning: false)
+                }
             }
         }
-    }
-
-    /// iOS a désactivé la session (début d'une interruption, service audio relancé) : la prochaine
-    /// lecture devra la réactiver.
-    func markInactive() {
-        queue.async { [self] in isActive = false }
     }
 }

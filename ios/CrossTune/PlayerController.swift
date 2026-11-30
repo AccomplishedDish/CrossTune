@@ -98,9 +98,13 @@ final class PlayerController {
     /// Vrai pendant qu'on demande l'adresse au code Kotlin.
     @ObservationIgnored private var isFetchingStream = false
     /// L'écran verrouillé, le Centre de contrôle et les interruptions (SystemMediaControls.swift).
-    /// Créé au premier titre chargé (`updateNowPlaying`), pas au lancement : tant que rien ne joue,
-    /// le système n'a rien à afficher ni à commander, et le premier écran s'affiche plus tôt.
+    /// Créé au premier titre chargé (`ensureSystemControls`), pas au lancement : tant que rien ne
+    /// joue, le système n'a rien à afficher ni à commander, et le premier écran s'affiche plus tôt.
+    /// Mais toujours **avant** que la lecture démarre : iOS veut au moins une commande enregistrée
+    /// (lecture/pause) pour faire de l'app l'app « Lecture en cours ».
     @ObservationIgnored private var system: SystemMediaControls?
+    /// Lance AVPlayer seulement une fois la session audio active (SessionFirstStarter.swift).
+    @ObservationIgnored private let starter: SessionFirstStarter
 
     /// Les prochains titres de la file, préparés à l'avance (adresse et piste), par place de la
     /// file : au plus `prepareAhead`. Voir « Titres suivants préparés à l'avance ».
@@ -148,18 +152,21 @@ final class PlayerController {
     /// L'observateur « la position a dépassé 0,05 s » de la piste en cours (premier son).
     @ObservationIgnored private var firstSoundObserver: Any?
 
-    /// `queue`, `lyrics` et `fetchStream` ne servent qu'aux tests (CrossTuneTests/PlayerStartupTests.swift) :
-    /// l'app garde la vraie file, les vraies paroles et la vraie fonction Kotlin.
+    /// `queue`, `lyrics`, `fetchStream` et `audioSession` ne servent qu'aux tests
+    /// (CrossTuneTests/StartupTests.swift, SessionFirstTests.swift) : l'app garde la vraie file, les
+    /// vraies paroles, la vraie fonction Kotlin et la vraie session audio.
     init(
         queue: QueueModel? = nil,
         lyrics: LyricsModel? = nil,
-        fetchStream: @escaping @MainActor (String) async throws -> AudioStream = { try await StreamLog.resolve($0) }
+        fetchStream: @escaping @MainActor (String) async throws -> AudioStream = { try await StreamLog.resolve($0) },
+        audioSession: any AudioSessionActivating = AudioSession.shared
     ) {
         self.queue = queue ?? QueueModel()
         self.lyrics = lyrics ?? LyricsModel()
         self.fetchStream = fetchStream
+        self.starter = SessionFirstStarter(session: audioSession)
         // La catégorie de la session audio, réglée hors du fil principal (AudioSession.swift).
-        AudioSession.shared.configure()
+        audioSession.configure()
         Launch.step("lecteur : observateurs d'AVPlayer") { observePlayer() }
     }
 
@@ -544,6 +551,8 @@ final class PlayerController {
     /// quel titre jouer : `item` est son titre en cours.
     private func load(_ item: SearchResultItem, from start: Double = 0) {
         loadTask?.cancel()
+        // Une lecture qui attendait encore la session audio visait le titre d'avant.
+        starter.cancel()
         loadNumber += 1
         let number = loadNumber
         failureSkipTask?.cancel()
@@ -578,10 +587,9 @@ final class PlayerController {
         // chargement.
         if start > 0, let entryID { _ = seeks.request(start, entryID: entryID, trackReady: false) }
         status = .loading
+        // Les commandes du système avant toute lecture (voir `system`).
+        ensureSystemControls()
         updateNowPlaying()
-        // La session audio s'active hors du fil principal pendant que l'adresse se charge : elle
-        // est prête avant le premier son (sans effet si elle l'est déjà).
-        AudioSession.shared.activate()
         log.notice("Chargement de \(item.videoId, privacy: .public) « \(item.title, privacy: .public) » à \(start, format: .fixed(precision: 1)) s")
         refillRadioIfNeeded()
 
@@ -632,6 +640,8 @@ final class PlayerController {
     func pause() {
         guard current != nil else { return }
         intendsToPlay = false
+        // Une reprise qui attendait encore la session audio ne doit plus lancer la lecture.
+        starter.cancel()
         player.pause()
         if isPlayingOrLoading { status = .paused }
     }
@@ -653,8 +663,7 @@ final class PlayerController {
                 forgetStreamUrl(videoId: current.videoId)
                 reload(from: position)
             } else {
-                AudioSession.shared.activate()
-                player.play()
+                startPlaying("reprise")
             }
         case .ended:
             // `seek` relance la lecture quand la chanson était finie.
@@ -808,8 +817,7 @@ final class PlayerController {
         updateNowPlaying()
         if resumeAfterSeek, finished {
             resumeAfterSeek = false
-            AudioSession.shared.activate()
-            player.play()
+            startPlaying("après un déplacement")
         }
         log.notice("""
             Déplacement n°\(number) sur « \(self.current?.title ?? "?", privacy: .public) » \
@@ -912,14 +920,46 @@ final class PlayerController {
         // lecture. C'est son intention qui compte, pas l'état affiché (voir `PlaybackRules`).
         guard intendsToPlay else { return }
         status = .loading
-        AudioSession.shared.activate()
         // `playImmediately` plutôt que `play` : démarre dès que la piste est prête, sans attendre
         // qu'AVPlayer juge son tampon assez rempli. Mesuré : avec `play`, une fois sur dix environ,
         // il attendait 0,4 s de plus (« WaitingToMinimizeStalls ») une piste déjà préparée. Le
         // réglage `automaticallyWaitsToMinimizeStalling` reste actif : si le tampon se vide plus
         // tard, AVPlayer attend et reprend seul, comme avant.
-        player.playImmediately(atRate: 1)
+        startPlaying("titre « \(item.title) »", immediately: true)
     }
+
+    /// Lance AVPlayer, mais seulement une fois la session audio active (`SessionFirstStarter`) et
+    /// les commandes du système enregistrées : sinon iOS ne montre pas l'app sur l'écran verrouillé,
+    /// dans la Dynamic Island ni dans le Centre de contrôle. Si, pendant l'activation (quelques
+    /// ms, hors du fil principal), l'utilisateur met en pause ou change de titre, rien ne part.
+    /// Le journal donne l'ordre obtenu, à vérifier : « session active → commandes enregistrées →
+    /// rate > 0 ».
+    private func startPlaying(_ reason: String, immediately: Bool = false) {
+        ensureSystemControls()
+        let item = player.currentItem
+        starter.start(
+            stillWanted: { [weak self] in
+                guard let self, let item else { return false }
+                return self.intendsToPlay && self.player.currentItem === item
+            },
+            play: { [weak self] sessionActive in
+                guard let self else { return }
+                if immediately { self.player.playImmediately(atRate: 1) } else { self.player.play() }
+                let commands = self.system != nil
+                let ok = sessionActive && commands && self.player.rate > 0
+                self.log.notice("""
+                    Ordre de lecture (\(reason, privacy: .public)) : session \(sessionActive ? "active" : "PAS ACTIVE", privacy: .public) \
+                    → commandes \(commands ? "enregistrées" : "ABSENTES", privacy: .public) \
+                    → rate \(self.player.rate, format: .fixed(precision: 1)) : \(ok ? "OK" : "ÉCHEC", privacy: .public)
+                    """)
+            }
+        )
+    }
+
+    #if DEBUG
+    /// La vitesse d'AVPlayer (0 = arrêté) : les tests vérifient qu'il ne part pas avant la session.
+    var playerRate: Float { player.rate }
+    #endif
 
     private func fail(_ message: String) {
         let duringStartup = gate.isStarting
@@ -975,12 +1015,18 @@ final class PlayerController {
 
     // MARK: - Écran verrouillé
 
+    /// Crée `SystemMediaControls` (commandes du système, observateurs des interruptions) s'il ne
+    /// l'est pas encore. Appelé au chargement d'un titre et avant chaque lecture.
+    private func ensureSystemControls() {
+        if system == nil { system = SystemMediaControls(player: self) }
+    }
+
     /// Donne à `SystemMediaControls` ce que l'écran verrouillé doit afficher. La position vient
     /// d'AVPlayer quand il a une piste (plus juste que `position`, mise à jour toutes les 0,1 s).
     private func updateNowPlaying() {
         // Rien à montrer tant qu'aucun titre n'a été chargé : les commandes du système attendent.
         guard current != nil || system != nil else { return }
-        if system == nil { system = SystemMediaControls(player: self) }
+        ensureSystemControls()
         let now = player.currentItem != nil && seeks.active == nil
             ? player.currentTime().seconds : position
         system?.update(
