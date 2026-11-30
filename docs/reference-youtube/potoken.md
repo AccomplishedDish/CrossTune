@@ -105,6 +105,78 @@ Ce qui change par rapport à InterTune, et pourquoi :
 - `WKWebView` exécute le code de Google sous l'adresse `https://www.youtube.com` (décision 3) ; il
   ne peut rien charger ni envoyer, et rien n'est gardé.
 
-## Mesures
+## Résultat au simulateur (30 nov. 2026) : le jeton est refusé
 
-Voir la section « Mesures sur le simulateur » plus bas (complétée après vérification).
+Simulateur iPhone 17 (iOS 26.5), Wi-Fi du Mac, build Debug, `-forceWebClient YES`, recherche
+« daft punk harder better », puis la radio : 8 titres différents (`JhulBGMA7G4`, `ARfJ55bUAw0`,
+`MR3uP7IYz44`, `NxxjLD2pmlk`, `hRvrj_diWYQ`, `Mnu5-meFyfI`, `xI9NfAetZyk`, `b72gdhV_rXM`…).
+
+**Tout l'enchaînement marche, jusqu'à l'adresse** : page chargée, défi (Create) et jeton
+d'intégrité (GenerateIT) acceptés par YouTube (valable 720 min), BotGuard exécuté, jetons
+fabriqués (visiteur : 708 caractères, vidéo : 104 à 124), réponse player WEB_REMIX `OK`, signature
+et `n` déchiffrés par innertubex, adresse itag 140 avec `pot`, `cpn` et les en-têtes de
+music.youtube.com.
+
+**Mais le serveur de flux refuse le jeton.** Chaque adresse, téléchargée avec curl et les mêmes
+en-têtes (`-dumpStreams`, vérification désactivée le temps de l'essai) :
+
+| Requête | Réponse |
+|---|---|
+| `Range: bytes=0-500000` | 206 |
+| milieu du fichier (≈ 1,7 à 3,5 Mo) | **403** |
+| dernier octet | **403** |
+
+Téléchargées en entier par tranches de 512 Kio (3 titres, `JhulBGMA7G4`, `ARfJ55bUAw0`,
+`hRvrj_diWYQ`, de 3,7 à 4,2 Mo) : les deux premières tranches arrivent, **1 048 576 octets** (1 Mio)
+en tout, puis 403 dès l'octet 1 048 576, pour chaque tranche suivante. Sans `Range`, 403 tout de
+suite. Exactement comme **sans** jeton : le `pot` n'est pas reconnu, et le fichier ne peut pas être
+lu en entier. AVPlayer échoue aussitôt (« unknown error »). Aucun des 8 titres n'a joué.
+
+**Ce qui a été essayé, sans changer le résultat** (403 au milieu et à la fin à chaque fois) :
+
+1. le jeton de la vidéo sur l'adresse (règle d'innertubex) ;
+2. le jeton du visiteur (`visitorData`) à sa place, puis aucun jeton (les trois choix d'InterTune) ;
+3. le même essai 1 min 30 plus tard (InterTune note qu'une adresse peut être refusée tant que
+   durerait la publicité) ;
+4. la WebView avec son propre User-Agent (Safari iOS) au lieu de celui de Chrome : sur iOS, la
+   WebView est WebKit, pas Chromium, et BotGuard pourrait voir l'incohérence ;
+5. la machine virtuelle de BotGuard lancée avec la signature plus récente qu'utilise le banc
+   d'essai d'innertubex (`vm.a` avec 9 arguments au lieu de 6).
+
+**Ce qui bloque, précisément** : le PoToken fabriqué par BotGuard dans une `WKWebView` (défi de
+`jnn/v1/Create`) n'est pas accepté par `googlevideo.com` pour WEB_REMIX. Le jeton d'intégrité,
+lui, est délivré. Deux indices : BotGuard répond en 30 à 80 ms (ce qui paraît très court), et le
+seul chemin qu'innertubex a validé en lecture (« Passed normal… playback », catalogue
+`PlaybackClientCatalog`) est l'autre : **`WEBPAGE_ATTESTATION`**, où le défi est lu dans la page de
+lecture (`ytAtN`), l'interpréteur téléchargé depuis www.google.com, et BotGuard exécuté dans un vrai
+Chromium sur la page `https://www.youtube.com/robots.txt` (banc d'essai `HarnessTokenProvider`).
+
+**Pistes pour plus tard** (non essayées : elles s'éloignent d'InterTune) :
+
+- refaire le chemin `WEBPAGE_ATTESTATION` d'innertubex dans la WKWebView (fonctions publiques
+  `parseWebPageAttestationContext`, `parseAttestationChallengeData`, `createPoTokenMinter`) ;
+- charger la page à une vraie adresse de youtube.com plutôt qu'un document local ;
+- essayer sur un iPhone réel (WebKit d'iOS, pas celui du simulateur sur macOS).
+
+En attendant, le client web n'est **pas** dans la chaîne automatique (`WEB_CLIENT_IN_CHAIN =
+false`, `Stream.kt`) : il n'ajouterait que du temps, une WebView et QuickJS avant chaque échec.
+Seul le réglage Debug « Forcer le client web » l'utilise.
+
+## Mesures (simulateur, build Debug)
+
+Temps ajouté par le client web, du début de la demande à l'adresse vérifiée :
+
+| | PoToken | Déchiffrement | Total |
+|---|---|---|---|
+| 1er titre (rien en mémoire) | 983 ms (page 781, défi 77, BotGuard 70, intégrité 52, jetons 3) | 9 171 ms | 11,9 s |
+| 2e titre (script déjà là) | 15 ms | 1 008 ms | 1,4 s |
+| titres suivants | 4 à 15 ms (jeton de la vidéo seul) | 7 à 9 ms | 0,2 à 0,4 s |
+
+Le premier déchiffrement comprend le téléchargement de `base.js` (2,7 Mo) et le démarrage du
+solveur EJS dans QuickJS. Sur la JVM (`WebClientProbe`), il prend 2,4 s, puis 0,33 s : le Kotlin/Native
+de la configuration Debug n'est pas optimisé, une build Release devrait être plus proche de la JVM.
+
+Mémoire (`footprint`) : l'app passe de 55 Mo à 92 Mo au plus fort du premier déchiffrement, puis
+79 Mo (à comparer à 75 Mo pour la même recherche jouée par VISIONOS, avec AVPlayer et 3 titres
+préparés) ; la WebView a son propre processus WebKit, ~19 Mo. Elle est détruite après 5 min sans
+jeton.

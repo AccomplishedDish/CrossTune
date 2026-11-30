@@ -28,7 +28,8 @@ import kotlinx.coroutines.sync.withLock
  * Le plan B de la lecture (étape 10) : le client web de YouTube Music, WEB_REMIX.
  *
  * Il ne sert que lorsque VISIONOS, ses variantes et IOS n'ont rien donné (ou avec le réglage Debug
- * « Forcer le client web », -forceWebClient). Il coûte bien plus cher qu'eux :
+ * « Forcer le client web », -forceWebClient). Pour l'instant, seulement avec le réglage : YouTube
+ * refuse le PoToken (WEB_CLIENT_IN_CHAIN, Stream.kt). Il coûte bien plus cher qu'eux :
  * - ses adresses sont **chiffrées** : la signature (`s`) et le paramètre `n` doivent passer par des
  *   fonctions du script du lecteur web de YouTube (`base.js`, ~2,6 Mo). innertubex les exécute dans
  *   QuickJS, un petit moteur JavaScript embarqué, avec le solveur EJS de yt-dlp ;
@@ -69,6 +70,7 @@ internal class WebClientTimings {
 internal class WebClientResolver(
     private val extract: WebExtract,
     private val check: suspend (AudioStream) -> Int,
+    /** Commence les mesures d'une résolution (appelée au début de chacune). */
     private val timings: () -> WebClientTimings,
     private val now: () -> Long = ::getTimeMillis,
 ) {
@@ -203,7 +205,6 @@ internal class WebClient(private val page: () -> BotGuardPage?) {
 
     val resolver = WebClientResolver(
         extract = { videoId, visitorData ->
-            current = WebClientTimings()
             // Le même visiteur que les autres clients, pour que le PoToken soit lié au bon visitorData.
             if (looksLikeVisitorData(visitorData)) innerTube.visitorData = visitorData
             extractor.extract(
@@ -216,7 +217,7 @@ internal class WebClient(private val page: () -> BotGuardPage?) {
                 ?: run { tokens.lastError?.let { current.steps += it }; null }
         },
         check = ::lastByteStatus,
-        timings = { current },
+        timings = { WebClientTimings().also { current = it } },
     )
 
     private companion object {

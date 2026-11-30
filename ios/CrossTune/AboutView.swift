@@ -7,6 +7,10 @@ import SwiftUI
 /// « À propos » : version, licence GPL-3.0, lien vers le dépôt et crédits.
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
+    #if DEBUG
+    /// Le réglage Debug « Forcer le client web » (étape 10, voir StreamLog.swift).
+    @State private var forceWebClient = StreamLog.forceWebClient
+    #endif
 
     /// Les projets dont vient CrossTune (résumé de CREDITS.md).
     private let credits: [(name: String, role: String, license: String)] = [
@@ -39,6 +43,17 @@ struct AboutView: View {
                         Text(ping()).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+
+                #if DEBUG
+                Section {
+                    Toggle("Forcer le client web", isOn: $forceWebClient)
+                        .onChange(of: forceWebClient) { _, on in StreamLog.forceWebClient = on }
+                } header: {
+                    Text("Debug")
+                } footer: {
+                    Text("Lit chaque titre par le client web de YouTube Music (plan B : PoToken et déchiffrement), comme si VISIONOS était refusé. Les adresses déjà obtenues sont oubliées.")
+                }
+                #endif
 
                 Section {
                     Text("CrossTune est un logiciel libre : vous pouvez le redistribuer et le modifier selon les termes de la licence publique générale GNU (GPL), version 3. Il est fourni sans aucune garantie.")

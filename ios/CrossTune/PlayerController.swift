@@ -151,7 +151,7 @@ final class PlayerController {
     init(
         queue: QueueModel? = nil,
         lyrics: LyricsModel? = nil,
-        fetchStream: @escaping @MainActor (String) async throws -> AudioStream = { try await streamUrl(videoId: $0) }
+        fetchStream: @escaping @MainActor (String) async throws -> AudioStream = { try await StreamLog.resolve($0) }
     ) {
         self.queue = queue ?? QueueModel()
         self.lyrics = lyrics ?? LyricsModel()

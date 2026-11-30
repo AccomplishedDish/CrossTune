@@ -29,7 +29,8 @@ import kotlinx.coroutines.sync.withLock
  *    PoToken, mais VISIONOS en est exempté (docs/reference-youtube/403-visionos.md).
  * 3. Si VISIONOS est refusé, on essaie ses deux autres « identités » (même client, autre
  *    User-Agent), puis IOS, puis en dernier recours le client web (WebClient.kt, étape 10 :
- *    adresse déchiffrée par QuickJS et PoToken de BotGuard).
+ *    adresse déchiffrée par QuickJS et PoToken de BotGuard). Ce dernier est coupé pour l'instant,
+ *    sauf avec le réglage Debug : voir [WEB_CLIENT_IN_CHAIN].
  * 4. Chaque adresse est vérifiée avant d'être donnée au lecteur (voir [StreamResolver.check]).
  *
  * Seul l'audio MP4/AAC est retenu : AVPlayer ne lit pas le conteneur WebM (donc pas l'Opus).
@@ -115,6 +116,16 @@ fun installBotGuardPage(page: BotGuardPage?) {
 }
 
 private var forceWebClient = false
+
+/**
+ * Le client web en dernier recours, après IOS, pour tous les titres. **Coupé** tant que YouTube
+ * refuse le PoToken fabriqué dans la WKWebView (30 nov. 2026 : l'adresse déchiffrée sert le début
+ * du fichier puis 403, avec ou sans jeton ; voir docs/reference-youtube/potoken.md). Allumé, il
+ * ne ferait qu'ajouter ~1 à 12 s, une WebView et QuickJS avant chaque échec. Le réglage Debug
+ * « Forcer le client web » l'utilise quand même, pour tester. À passer à `true` le jour où
+ * -forceWebClient joue un titre jusqu'au bout.
+ */
+internal const val WEB_CLIENT_IN_CHAIN = false
 private var botGuardPage: BotGuardPage? = null
 
 /** L'ordre des clients, comme InterTune : VISIONOS, ses autres identités, puis IOS. */
@@ -173,6 +184,8 @@ internal class StreamResolver(
     private val web: (suspend (videoId: String, visitorData: String?) -> AudioStream)? = null,
     /** Vrai : seulement le client web (réglage Debug -forceWebClient). */
     private val forceWeb: () -> Boolean = { false },
+    /** Faux : le client web ne sert que forcé, jamais en dernier recours (voir [WEB_CLIENT_IN_CHAIN]). */
+    private val webInChain: () -> Boolean = { true },
 ) {
     private val cache = mutableMapOf<String, AudioStream>()
     /**
@@ -244,7 +257,7 @@ internal class StreamResolver(
         }
         // Le client web en dernier, une seule fois (il coûte un script, QuickJS et un PoToken).
         // Il a ses propres mesures (jeton, déchiffrement) : on n'y ajoute que les requêtes d'avant.
-        if (web != null) {
+        if (web != null && (forceWeb() || webInChain())) {
             try {
                 val stream = web.invoke(videoId, visitorData)
                 return stream.copy(fetchMs = stream.fetchMs + timing.fetchMs, attempts = attempts.toList())
@@ -382,4 +395,5 @@ private val defaultResolver = StreamResolver(
     check = ::checkLastByte,
     web = { videoId, visitorData -> webClient.resolver.resolve(videoId, visitorData) },
     forceWeb = { forceWebClient },
+    webInChain = { WEB_CLIENT_IN_CHAIN },
 )

@@ -14,7 +14,7 @@ dans chaque fichier repris.
 | [QuickJS](https://bellard.org/quickjs/) (Fabrice Bellard, Charlie Gordon) | Moteur JavaScript intégré à `quickjs-kt` (version `2026-06-04`), lié dans le framework iOS | MIT (`LICENSE` du dépôt [bellard/quickjs](https://github.com/bellard/quickjs), sous-module de quickjs-kt) |
 | [quickjs-kt](https://github.com/dokar3/quickjs-kt) 1.0.15 (dokar3) | Liaison Kotlin Multiplatform de QuickJS, utilisée par `innertubex` (cipher, solveur EJS), y compris sur iOS | Apache-2.0 (POM `io.github.dokar3:quickjs-kt:1.0.15` et `LICENSE.txt` du dépôt) |
 | [SKIE](https://github.com/touchlab/SKIE) 0.10.16 (Touchlab) | Plugin Gradle et code Swift généré dans `Shared.xcframework` : fonctions `suspend` en `async`, `Flow` en `AsyncSequence` | Apache-2.0 (POM `co.touchlab.skie:gradle-plugin:0.10.16`) |
-| [Ktor](https://github.com/ktorio/ktor) (JetBrains) | Client HTTP multiplateforme de tous les modules, avec ses moteurs OkHttp (JVM) et Darwin (iOS), et `ktor-client-mock` pour les tests | Apache-2.0 |
+| [Ktor](https://github.com/ktorio/ktor) (JetBrains) | Client HTTP multiplateforme de tous les modules, avec ses moteurs OkHttp (JVM) et Darwin (iOS), la négociation de contenu JSON (client web, étape 10), et `ktor-client-mock` pour les tests | Apache-2.0 |
 | [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) (JetBrains) | Coroutines (utilisées par `innertubex` et `shared`) et `kotlinx-coroutines-test` (`runTest`) pour les tests | Apache-2.0 |
 
 L'analyse LRC (`shared/…/Lrc.kt`) est écrite pour CrossTune : rien n'est repris de Gramophone.

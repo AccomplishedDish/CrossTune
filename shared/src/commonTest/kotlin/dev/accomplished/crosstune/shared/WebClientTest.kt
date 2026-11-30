@@ -166,7 +166,12 @@ class WebClientTest {
     )
     private val visionos = YouTube.decodePlayerAnswer(fixture("player/visionos-gAjR4_CbPpQ.json"))
 
-    private fun chain(appsServe: Boolean, force: Boolean = false, web: suspend () -> AudioStream = { webStream }) = StreamResolver(
+    private fun chain(
+        appsServe: Boolean,
+        force: Boolean = false,
+        inChain: Boolean = true,
+        web: suspend () -> AudioStream = { webStream },
+    ) = StreamResolver(
         fetchPlayer = { client, _, _ ->
             asked += client.clientName
             if (appsServe && client == YouTubeClient.VISIONOS) visionos else refused
@@ -175,6 +180,7 @@ class WebClientTest {
         visitorData = "CgtOLD",
         web = { _, _ -> asked += WEB_CLIENT_ID; web() },
         forceWeb = { force },
+        webInChain = { inChain },
     )
 
     @Test
@@ -192,6 +198,13 @@ class WebClientTest {
         assertEquals(1, asked.count { it == WEB_CLIENT_ID })
         assertEquals(listOf("VISIONOS", "VISIONOS", "VISIONOS", "IOS"), asked.take(4))
         assertTrue(stream.attempts.any { it.startsWith("IOS") }, stream.attempts.toString())
+    }
+
+    @Test
+    fun horsDeLaChaineLeClientWebNeSertQueForce() = runTest {
+        assertFailsWith<StreamUnavailableException> { chain(appsServe = false, inChain = false).resolve("gAjR4_CbPpQ") }
+        assertTrue(WEB_CLIENT_ID !in asked)
+        assertEquals(WEB_CLIENT_ID, chain(appsServe = false, force = true, inChain = false).resolve("gAjR4_CbPpQ").clientName)
     }
 
     @Test

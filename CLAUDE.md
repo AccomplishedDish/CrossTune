@@ -39,6 +39,8 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 - On **garde les noms de paquets** `com.zionhuang.innertube` et `com.metrolist.innertubex`, pour
   pouvoir fusionner plus tard avec InterTune et Metrolist.
 - `innertubex` reste un **sous-module git** (`.gitmodules`).
+- **Client web (étape 10)** : extracteur d'`innertubex` pour le déchiffrement ; PoToken par une
+  `WKWebView` cachée (`po_token.html`, comme InterTune) ; « Forcer le client web » en Debug seulement.
 - **SKIE** (Touchlab) est **adopté** (étape 3) : les fonctions `suspend` deviennent des `async` Swift.
   SKIE 0.10.16 n'a pas de variante pour Kotlin 2.4.20 (la plus proche : 2.4.0) mais fonctionne ;
   à revérifier à chaque montée de Kotlin. Ses statistiques (envoyées à Touchlab par défaut) sont
@@ -55,8 +57,10 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 10** (pas commencée : trois décisions à prendre d'abord, voir « Étape 10 : à
-décider » sous le plan).
+**Étape courante : 10, bloquée.** Le client web est en place derrière le réglage Debug, mais YouTube
+refuse le PoToken fabriqué dans la WKWebView (1 Mio servi, puis 403) : voir « Étape 10 » sous le
+plan et [`docs/reference-youtube/potoken.md`](docs/reference-youtube/potoken.md). L'étape 11 ne
+dépend pas d'elle.
 
 | # | Étape | Commit | Comment vérifier |
 |---|---|---|---|
@@ -73,21 +77,23 @@ décider » sous le plan).
 | 10 | Secours : client web avec le cipher d'`innertubex` (QuickJS) et `WKWebView` + `resources/web/po_token.html` | `feat(ios): clients de secours avec déchiffrement` | « Forcer le client web » permet de lire un titre |
 | 11 | Distribution : GitHub Actions (macOS) qui produit un `.ipa` non signé | `ci: construire un ipa non signé` | Le `.ipa` s'installe avec AltStore ou SideStore |
 
-### Étape 10 : à décider
+### Étape 10 : décisions et état
 
-- **Contenu** : quand VISIONOS (et ses variantes, puis IOS) échoue, un client web (WEB_REMIX)
-  dont l'adresse est chiffrée : signature `s` et paramètre `n` déchiffrés par le solveur EJS de
-  yt-dlp dans QuickJS (`innertubex`, script du lecteur `base.js` ~2,6 Mo), plus un **PoToken**
-  (BotGuard) produit par une `WKWebView` qui charge `resources/web/po_token.html`, branchée sur
-  l'interface `TokenProvider` d'`innertubex`. Plus un réglage « Forcer le client web » pour tester.
-- **Décisions** : (1) passer par l'extracteur d'`innertubex` (`InnerTubeExtractor`) ou garder
-  `Stream.kt` et n'y ajouter que le client web ; (2) où mettre « Forcer le client web » (Debug
-  seulement, ou réglage visible dans « À propos ») ; (3) accepter une `WKWebView` cachée qui
-  exécute le code de Google (BotGuard) sur l'adresse youtube.com.
-- **Risques** : WEB_REMIX exige un PoToken pour le flux (sans lui, ~1 Mo puis 403) et BotGuard
-  change souvent ; mémoire de QuickJS (192 Mio, pile 16 Mio) et premier déchiffrement de plusieurs
-  secondes sur iPhone ; objets QuickJS compilés pour iOS 26.5 ; difficile à vérifier tant que
-  VISIONOS marche (d'où le réglage).
+- **Contenu** : quand VISIONOS, ses variantes et IOS échouent, le client web (WEB_REMIX), dont
+  l'adresse est chiffrée (signature `s` et paramètre `n`, script du lecteur `base.js` ~2,7 Mo) et
+  demande un **PoToken** (BotGuard).
+- **Décisions prises** (30 nov. 2026) : (1) le déchiffrement passe par l'extracteur d'`innertubex`
+  (`InnerTubeExtractor`, profil `WEB_REMIX` seul, audio MP4, QuickJS) et non par du code à nous dans
+  `Stream.kt` ; (2) « Forcer le client web » existe en **Debug seulement** (`-forceWebClient YES`,
+  interrupteur dans À propos → Debug) ; (3) une `WKWebView` cachée fabrique le PoToken comme
+  InterTune (`po_token.html`) : elle ne charge rien elle-même, ne garde rien (stockage non
+  persistant), et elle est détruite après une erreur ou 5 min sans servir.
+- **État** : tout marche jusqu'à l'adresse (jeton d'intégrité délivré, jetons fabriqués, adresse
+  déchiffrée), mais `googlevideo.com` traite le jeton comme absent : 1 048 576 octets puis 403. Cinq
+  variantes essayées (potoken.md). Le client web est donc **hors de la chaîne automatique**
+  (`WEB_CLIENT_IN_CHAIN = false`, `Stream.kt`) ; à rallumer quand `-forceWebClient` jouera un titre
+  jusqu'au bout. Piste : le chemin `WEBPAGE_ATTESTATION` d'innertubex (défi lu dans la page de
+  lecture), le seul qu'innertubex a validé en lecture.
 
 Hors MVP : bibliothèque et favoris (SwiftData), téléchargements, connexion au compte, Last.fm,
 SABR, reconnaissance de musique (`fingerprint`).
@@ -105,7 +111,8 @@ SABR, reconnaissance de musique (`fingerprint`).
 - `innertubex/` : sous-module git de Metrolist, déjà KMP avec cibles iOS. Branché par
   `includeBuild("innertubex")` (`settings.gradle.kts`) : **ne jamais modifier ses fichiers**. Ses
   tâches se lancent avec le préfixe `:innertubex:` (par exemple `./gradlew :innertubex:iosSimulatorArm64Test`).
-- `resources/web/` : `po_token.html` et le solveur JavaScript (`solver/`, avec sa `LICENSE`), pour l'étape 10.
+- `resources/web/` : `po_token.html` (copié dans l'app, page BotGuard de l'étape 10) et le solveur
+  JavaScript (`solver/`, avec sa `LICENSE`) ; innertubex embarque le sien.
 - `docs/` : analyse, règles de fork, licences tierces, notes sur YouTube (dont `reference-youtube/lecture-ios.md`, la lecture avec AVPlayer) ; `docs/captures/` : une
   capture d'écran par étape.
 
@@ -329,6 +336,20 @@ cours par `LyricsTiming`, testés par `CrossTuneTests/LyricsTimingTests.swift`),
 `-openLyrics YES` ; le journal (catégorie `Lyrics`) donne les débuts des lignes, puis chaque
 changement de ligne avec son écart.
 
+**Client web (étape 10).** `shared` : `WebClient.kt` (l'extracteur d'innertubex limité à
+WEB_REMIX, MP4, sans HLS ni SABR ; `TimedCipher` mesure le déchiffrement ; requêtes sans cookie),
+`PoToken.kt` (`BotGuardPage`, l'interface que Swift implémente ; `WebPoTokenProvider`, le
+`TokenProvider` d'innertubex : Create, runBotGuard, GenerateIT, jetons, cache jusqu'à l'expiration
+moins 10 min, délai 20 s), `setForceWebClient`, `installBotGuardPage`. App : `BotGuardPage.swift`
+(la WKWebView cachée, `callAsyncJavaScript`, règle de contenu qui bloque tout, 10 s par script),
+`StreamLog.swift` (journal de chaque adresse, catégorie `Stream` : client utilisé, refus des
+précédents, et pour le client web PoToken, déchiffrement et vérification du dernier octet ; la
+page journalise dans `PoToken`). Arguments Debug : `-forceWebClient YES`, `-dumpStreams YES`
+(adresse, taille et en-têtes de chaque flux dans `Library/Caches/streams/<videoId>.txt` du
+conteneur, `xcrun simctl get_app_container booted dev.accomplished.crosstune data`, pour curl).
+Tests : `PoTokenTest`, `WebClientTest` (réponse WEB_REMIX enregistrée, vrai extracteur sur
+MockEngine) ; sonde réseau `WebClientProbe` (`WEB_PROBE=1`, jeton factice ou `WEB_POT`).
+
 **Tests à faire sur l'iPhone (étape 7)**, journal ouvert dans Console.app (catégories `Player`
 et `System`) :
 
@@ -401,6 +422,12 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   ensuite » sur une file vide) : la radio de ce titre se charge et la lecture continue sans arrêt.
 - [ ] (Étape 9) En mode avion, ouvrir les paroles d'un nouveau titre : « Paroles indisponibles »,
   puis « Réessayer » une fois le réseau revenu.
+- [ ] (Étape 10) À propos → Debug → « Forcer le client web », lancer un titre : le PoToken du
+  WebKit de l'iPhone est-il accepté ? Journal `Stream` : « vérification du dernier octet … HTTP
+  206 » (accepté) ou « HTTP 403 » (refusé, comme au simulateur). Noter aussi les durées « PoToken »
+  et « déchiffrement » du 1er et du 2e titre (build installée depuis Xcode, donc Debug).
+- [ ] (Étape 10) Interrupteur coupé : la lecture est comme avant (« client utilisé : VISIONOS »),
+  aucune ligne `PoToken` dans le journal.
 
 ## Installer sur mon iPhone
 
@@ -567,6 +594,20 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   « Vider » arrêtait la radio ; rien après le dernier titre ; paroles pas ramenées au début par
   « Précédent » ; titre touché resté en pause (AVPlayer signale « en pause » au remplacement de la
   piste). Aussi : titre ajouté après la fin de la file joué ; toucher le titre en cours fini le relance.
+- **Étape 10, bloquée** (30 nov. 2026) : décisions inscrites plus haut. `shared` : client web
+  WEB_REMIX par l'extracteur d'innertubex, après IOS ; PoToken par la page BotGuard de l'app ; 9
+  tests communs de plus (`PoTokenTest`, `WebClientTest`, réponse WEB_REMIX enregistrée et
+  nettoyée), verts sur la JVM et le simulateur. App : `BotGuardPage` (WKWebView cachée),
+  `StreamLog`, réglage Debug. Simulateur, 8 titres : enchaînement complet (page 0,7-1,1 s, défi
+  55-77 ms, BotGuard 30-80 ms, jeton d'intégrité valable 720 min, jeton de vidéo 1-15 ms ;
+  déchiffrement 9,2 s le 1er titre en Debug, 1 s le 2e, < 10 ms ensuite ; JVM : 2,4 s puis 0,33 s),
+  mais **1 048 576 octets puis 403** sur chaque adresse, avec jeton de vidéo, de session ou sans
+  jeton, UA Chrome ou WebKit, après 1 min 30, ou BotGuard lancé avec la signature récente.
+  Mémoire : +17 à +37 Mo dans l'app au premier déchiffrement, ~19 Mo pour le processus WebKit.
+  Client web retiré de la chaîne automatique (`WEB_CLIENT_IN_CHAIN = false`) ; sans réglage, rien
+  ne change (`-bugScript` 4/4, `-stressScript` 3/3, `-skipScript` : sauts préparés 329-340 ms contre
+  333-359 ms pour la version d'avant l'étape 10 le même jour, 63 tests Swift). Détails et
+  pistes : `docs/reference-youtube/potoken.md`.
 - **Démarrage et petits bugs** (29 nov. 2026), retour de l'iPhone : premier titre et « Précédent »
   lents. Causes : la radio partait avant l'adresse du son (depuis dcb2c9dcb) et les 3 suivants se
   préparaient au signal « lecture » d'AVPlayer, qui précède la piste prête (`playImmediately`) ;
