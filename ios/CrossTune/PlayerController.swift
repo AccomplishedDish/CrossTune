@@ -98,6 +98,8 @@ final class PlayerController {
     /// Vrai pendant qu'on demande l'adresse au code Kotlin.
     @ObservationIgnored private var isFetchingStream = false
     /// L'écran verrouillé, le Centre de contrôle et les interruptions (SystemMediaControls.swift).
+    /// Créé au premier titre chargé (`updateNowPlaying`), pas au lancement : tant que rien ne joue,
+    /// le système n'a rien à afficher ni à commander, et le premier écran s'affiche plus tôt.
     @ObservationIgnored private var system: SystemMediaControls?
 
     /// Les prochains titres de la file, préparés à l'avance (adresse et piste), par place de la
@@ -158,7 +160,6 @@ final class PlayerController {
         self.fetchStream = fetchStream
         Launch.step("lecteur : catégorie de la session audio") { configureAudioSession() }
         Launch.step("lecteur : observateurs d'AVPlayer") { observePlayer() }
-        system = Launch.step("lecteur : commandes du système") { SystemMediaControls(player: self) }
     }
 
     // MARK: - File d'attente
@@ -997,6 +998,9 @@ final class PlayerController {
     /// Donne à `SystemMediaControls` ce que l'écran verrouillé doit afficher. La position vient
     /// d'AVPlayer quand il a une piste (plus juste que `position`, mise à jour toutes les 0,1 s).
     private func updateNowPlaying() {
+        // Rien à montrer tant qu'aucun titre n'a été chargé : les commandes du système attendent.
+        guard current != nil || system != nil else { return }
+        if system == nil { system = SystemMediaControls(player: self) }
         let now = player.currentItem != nil && seeks.active == nil
             ? player.currentTime().seconds : position
         system?.update(

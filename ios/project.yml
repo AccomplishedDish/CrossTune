@@ -53,7 +53,6 @@ targets:
         # Pas de fichier Info.plist à maintenir : Xcode le génère à partir des clés INFOPLIST_KEY_*.
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: CrossTune
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
@@ -81,6 +80,13 @@ targets:
         # Lecture en arrière-plan (étape 7) : sans cette clé, iOS suspend l'app (et coupe le son)
         # dès qu'elle quitte l'écran ou que l'iPhone se verrouille.
         UIBackgroundModes: [audio]
+        # L'écran de lancement : le logo (LaunchLogo, tiré de l'icône par scripts/make-launch-logo.swift)
+        # au centre, sur le fond de l'app (LaunchBackground : blanc, ou noir en mode sombre). iOS
+        # l'affiche dès le toucher de l'icône, avant que le code de l'app ne tourne : plus d'écran
+        # vide pendant le lancement.
+        UILaunchScreen:
+          UIImageName: LaunchLogo
+          UIColorName: LaunchBackground
         # Sans ces deux lignes, XcodeGen écrirait « 1.0 » et « 1 » en dur, à la place des réglages
         # MARKETING_VERSION et CURRENT_PROJECT_VERSION (plus haut).
         CFBundleShortVersionString: $(MARKETING_VERSION)
