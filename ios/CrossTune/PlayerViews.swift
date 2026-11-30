@@ -60,8 +60,6 @@ struct MiniPlayerView: View {
 struct NowPlayingView: View {
     @Environment(PlayerController.self) private var player
     @Environment(\.dismiss) private var dismiss
-    /// La position sous le doigt pendant qu'on fait glisser la barre.
-    @State private var scrubPosition: Double = 0
     /// L'écran de la file d'attente, ouvert par le bouton en haut à droite.
     @State private var showsQueue = false
     /// Vrai : les paroles à la place de la pochette (bouton « Paroles » en haut).
@@ -137,25 +135,19 @@ struct NowPlayingView: View {
         #endif
     }
 
-    /// La barre de progression et les durées écoulée / restante.
+    /// La barre de progression et les durées écoulée / restante. Pendant le glissement, les deux
+    /// suivent le doigt (`displayedPosition`), pas la lecture.
     private var progress: some View {
-        // Pendant le glissement, la barre suit le doigt (`scrubPosition`) ; sinon, le lecteur.
-        let shown = player.isScrubbing ? scrubPosition : player.position
-        let total = max(player.duration, 1)
+        let shown = player.displayedPosition
         return VStack(spacing: 4) {
-            Slider(
-                value: Binding(get: { shown }, set: { scrubPosition = $0 }),
-                in: 0...total
-            ) { editing in
-                if editing {
-                    scrubPosition = player.position
-                    player.isScrubbing = true
-                } else {
-                    // Le doigt est levé : on se déplace pour de bon.
-                    player.seek(to: scrubPosition)
-                    player.isScrubbing = false
-                }
-            }
+            ScrubBar(
+                value: shown,
+                total: player.duration,
+                onBegin: { player.beginScrub() },
+                onChange: { player.moveScrub(to: $0) },
+                onEnd: { player.endScrub() },
+                onStep: { player.seek(to: player.position + $0) }
+            )
             .disabled(player.duration <= 0)
 
             HStack {
@@ -259,6 +251,75 @@ struct TrackSkipButton: View {
         .buttonStyle(.plain)
         .disabled(direction == .next ? !player.queue.hasNext : player.current == nil)
         .accessibilityLabel(direction == .next ? "Suivant" : "Précédent")
+    }
+}
+
+/// La barre de progression déplaçable, dessinée par nous plutôt que le `Slider` de SwiftUI.
+///
+/// Pourquoi pas `Slider` : sur l'iPhone, on pouvait le « lancer » (le curseur continuait de
+/// glisser après avoir levé le doigt), et la fin du glissement (`onEditingChanged(false)`) n'est
+/// pas garantie si la barre se désactive ou si la feuille se ferme sous le doigt : la position
+/// restait alors figée. Ici, un simple `DragGesture` : le curseur est toujours sous le doigt, rien
+/// ne bouge après, et un seul déplacement part quand le doigt se lève (`onEnd`).
+struct ScrubBar: View {
+    let value: Double
+    let total: Double
+    var onBegin: () -> Void
+    var onChange: (Double) -> Void
+    var onEnd: () -> Void
+    /// VoiceOver : balayer vers le haut ou le bas avance ou recule de 10 s.
+    var onStep: (Double) -> Void
+
+    @Environment(\.isEnabled) private var isEnabled
+    /// Vrai entre le premier mouvement du doigt et sa levée.
+    @State private var isDragging = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = max(geometry.size.width, 1)
+            let fraction = total > 0 ? min(max(value / total, 0), 1) : 0
+            ZStack(alignment: .leading) {
+                Capsule().fill(.secondary.opacity(0.25))
+                    .frame(height: isDragging ? 8 : 5)
+                Capsule().fill(.primary)
+                    .frame(width: width * fraction, height: isDragging ? 8 : 5)
+                Circle().fill(.primary)
+                    .frame(width: isDragging ? 18 : 12, height: isDragging ? 18 : 12)
+                    .offset(x: width * fraction - (isDragging ? 9 : 6))
+            }
+            .frame(maxHeight: .infinity)
+            .animation(.easeOut(duration: 0.15), value: isDragging)
+            // Toute la hauteur (32 pt) réagit au doigt, pas seulement la fine barre.
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        guard isEnabled, total > 0 else { return }
+                        if !isDragging {
+                            isDragging = true
+                            onBegin()
+                        }
+                        onChange(min(max(drag.location.x / width, 0), 1) * total)
+                    }
+                    .onEnded { _ in
+                        guard isDragging else { return }
+                        isDragging = false
+                        onEnd()
+                    }
+            )
+        }
+        .frame(height: 32)
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(Int(value) / 60) min \(Int(value) % 60) s sur \(Int(total) / 60) min \(Int(total) % 60) s")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onStep(10)
+            case .decrement: onStep(-10)
+            @unknown default: break
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@
 // CrossTune, portage iOS d'InterTune. Copyright (C) 2026 accomplished.
 
 import AVFoundation
+import OSLog
 import Shared
 import SwiftUI
 
@@ -171,6 +172,10 @@ struct SearchView: View {
             }
             if skipTo < player.queue.entries.count { player.jump(to: player.queue.entries[skipTo]) }
         }
+        if let script = defaults.string(forKey: "stressScript") {
+            await runStressScript(script)
+            return
+        }
         if let script = defaults.string(forKey: "skipScript") {
             await runSkipScript(script)
             return
@@ -220,6 +225,123 @@ extension SearchView {
                 waited += 1
             }
         }
+    }
+
+    /// Voir `runDebugScenarioIfAsked` (`-stressScript "skipseek seeks"`). Chaque mot est un passage :
+    /// - `skipseek` : 10 « Suivant » en 2 s, puis aussitôt 10 glissements de la barre en 2 s ;
+    /// - `seeks` : 20 glissements en 2 s sur le titre en cours ;
+    /// - `scrubnext` : le doigt sur la barre, « Suivant », puis le doigt se lève : aucun
+    ///   déplacement ne doit s'appliquer au nouveau titre.
+    /// Les glissements passent par les mêmes fonctions que la barre (`beginScrub`, `moveScrub`,
+    /// `endScrub`), avec trois positions intermédiaires chacun. 4 s après le dernier, le contrôle
+    /// vérifie le titre (celui de la file, celui joué) et la position (cible + temps écoulé).
+    /// Le journal donne « Contrôle n°… : OK » ou « ÉCHEC » et le détail.
+    fileprivate func runStressScript(_ script: String) async {
+        let log = Logger(subsystem: "dev.accomplished.crosstune", category: "Stress")
+        for _ in 0..<100 where player.queue.entries.count < 25 {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        var results: [Bool] = []
+        for (pass, word) in script.split(separator: " ").enumerated() {
+            for _ in 0..<300 {
+                if player.status == .playing, player.position >= 4, player.duration > 90 { break }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            guard player.status == .playing else {
+                log.error("Contrôle n°\(pass + 1) : le titre ne joue pas avant le passage, arrêt")
+                return
+            }
+            if word == "scrubnext" {
+                // Le doigt sur la barre pendant que le titre change : rien ne doit partir.
+                player.beginScrub()
+                player.moveScrub(to: 100)
+                player.next()
+                let expected = player.queue.current
+                try? await Task.sleep(for: .milliseconds(300))
+                player.moveScrub(to: 120)
+                player.endScrub()
+                try? await Task.sleep(for: .seconds(4))
+                let ok = player.queue.current == expected && player.position < 6 && player.status == .playing
+                results.append(ok)
+                log.notice("Contrôle n°\(pass + 1) (scrubnext) : \(ok ? "OK" : "ÉCHEC", privacy: .public). « \(player.current?.title ?? "?", privacy: .public) » à \(player.position, format: .fixed(precision: 1)) s (doit être < 6 s)")
+                continue
+            }
+            if word == "skipseek" {
+                for _ in 0..<10 {
+                    player.next()
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+            }
+            let expected = player.queue.current
+            let count = word == "skipseek" ? 10 : 20
+            let gap = 2.0 / Double(count)
+            // Durée du titre visé (celle de YouTube) : les cibles restent à plus de 40 s de la fin.
+            let length = Double(expected?.item.durationSeconds ?? 120)
+            var target = 0.0
+            // L'échantillonneur : toutes les 50 ms, la position affichée doit rester entre la
+            // dernière cible lâchée et cette cible + le temps écoulé (jamais en arrière), et ne pas
+            // bouger pendant qu'un doigt est sur la barre.
+            // (Une classe : la tâche de l'échantillonneur et la boucle partagent ces valeurs.)
+            final class Probe {
+                var anomalies = 0
+                var released: (target: Double, at: ContinuousClock.Instant)?
+                var scrubbing: Double?
+            }
+            let probe = Probe()
+            let sampler = Task { @MainActor in
+                while !Task.isCancelled {
+                    let shown = player.displayedPosition
+                    if let frozen = probe.scrubbing, abs(shown - frozen) > 0.05, player.isScrubbing {
+                        probe.anomalies += 1
+                        log.error("Anomalie : la position affichée bouge pendant le glissement (\(shown, format: .fixed(precision: 2)) s au lieu de \(frozen, format: .fixed(precision: 2)) s)")
+                    } else if probe.scrubbing == nil, let released = probe.released {
+                        let since = Double((ContinuousClock.now - released.at) / .milliseconds(1)) / 1000
+                        if shown < released.target - 0.3 || shown > released.target + since + 0.3 {
+                            probe.anomalies += 1
+                            log.error("Anomalie : position affichée \(shown, format: .fixed(precision: 2)) s, \(since, format: .fixed(precision: 2)) s après avoir lâché à \(released.target, format: .fixed(precision: 2)) s")
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            for i in 0..<count {
+                target = Double.random(in: 10...(max(20, length - 40)))
+                let from = player.position
+                player.beginScrub()
+                for step in 1...3 {
+                    let finger = from + (target - from) * Double(step) / 3
+                    player.moveScrub(to: finger)
+                    probe.scrubbing = player.displayedPosition
+                    try? await Task.sleep(for: .seconds(gap / 4))
+                }
+                log.notice("Passage \(pass + 1), glissement \(i + 1)/\(count) : lâché à \(target, format: .fixed(precision: 1)) s sur « \(expected?.item.title ?? "?", privacy: .public) »")
+                player.moveScrub(to: target)
+                probe.scrubbing = nil
+                player.endScrub()
+                probe.released = (target, ContinuousClock.now)
+                try? await Task.sleep(for: .seconds(gap / 4))
+            }
+            let releasedAt = ContinuousClock.now
+            try? await Task.sleep(for: .seconds(4))
+            sampler.cancel()
+            let elapsed = Double((ContinuousClock.now - releasedAt) / .milliseconds(1)) / 1000
+            let position = player.position
+            let sameEntry = player.queue.current == expected
+            let sameTrack = player.current?.videoId == expected?.item.videoId
+            // La lecture peut avoir attendu le réseau : entre la cible et cible + temps écoulé.
+            let positionOK = position >= target - 0.3 && position <= target + elapsed + 0.3
+            let avTime = player.avPlayerSeconds
+            let ok = sameEntry && sameTrack && positionOK && abs(avTime - position) < 0.5 && player.status == .playing && probe.anomalies == 0
+            results.append(ok)
+            log.notice("""
+                Contrôle n°\(pass + 1) (\(word, privacy: .public)) : \(ok ? "OK" : "ÉCHEC", privacy: .public). \
+                Titre attendu « \(expected?.item.title ?? "?", privacy: .public) », file \(sameEntry ? "oui" : "NON", privacy: .public), \
+                joué \(sameTrack ? "oui" : "NON", privacy: .public) (« \(player.current?.title ?? "?", privacy: .public) ») ; \
+                position \(position, format: .fixed(precision: 1)) s (AVPlayer \(avTime, format: .fixed(precision: 1)) s) pour \(target, format: .fixed(precision: 1)) s visés \
+                + \(elapsed, format: .fixed(precision: 1)) s ; état \(String(describing: player.status), privacy: .public) ; \(probe.anomalies) anomalies
+                """)
+        }
+        log.notice("Stress terminé : \(results.filter { $0 }.count)/\(results.count) contrôles OK")
     }
 
     /// Voir `runDebugScenarioIfAsked` (`-skipScript`).

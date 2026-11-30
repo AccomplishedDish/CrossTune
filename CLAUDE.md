@@ -220,6 +220,17 @@ secondes depuis le déplacement précédent ; cible négative = depuis la fin). 
 xcrun simctl spawn booted log stream --level info --predicate 'subsystem == "dev.accomplished.crosstune"'
 ```
 
+**Barre de progression et déplacements (correctif après l'étape 9).** `SeekTracker.swift` tient
+les règles, testées par `CrossTuneTests/SeekTrackerTests.swift` : un seul déplacement actif (le
+dernier gagne, la fin des précédents est ignorée), position affichée figée sur le doigt pendant le
+glissement, chaque déplacement lié à une place de la file (changer de titre l'annule, ainsi que le
+glissement), déplacement demandé pendant le chargement envoyé dès que la piste est prête.
+`ScrubBar` (`PlayerViews.swift`) remplace le `Slider` de SwiftUI : `DragGesture`, pas d'inertie, un
+seul déplacement au lever du doigt (`beginScrub` / `moveScrub` / `endScrub` du lecteur). Arguments
+Debug : `-stressScript "skipseek seeks scrubnext"` (10 « Suivant » en 2 s puis 10 glissements ;
+20 glissements ; glissement pendant un « Suivant ») avec un contrôle par passage (« Contrôle n°… :
+OK », catégorie `Stress`), et `-seekDelay 0.8` (fin de chaque déplacement retardée, comme un réseau lent).
+
 **Récupérer les journaux de l'iPhone** (par exemple quand un déplacement échoue) : les messages
 du lecteur sont au niveau `notice` ou `error`, qu'iOS garde un moment (de quelques heures à un jour
 selon l'activité). Noter l'heure, puis, le plus tôt possible :
@@ -326,6 +337,12 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   compris après être revenu de l'arrière-plan.
 - [ ] (Étape 9) Faire défiler les paroles au doigt : le suivi s'arrête, puis reprend seul ~4 s
   après ; toucher une ligne : la lecture repart à cette ligne.
+- [ ] (Barre) Faire glisser la barre vite et la lâcher d'un coup sec : le curseur s'arrête sous le
+  doigt, un seul « Déplacement n°… » dans le journal, la lecture repart de là.
+- [ ] (Barre) Spammer « Suivant » puis déplacer la barre plusieurs fois de suite, en 4G : la
+  position finale est la dernière lâchée, sur le bon titre ; aucun retour en arrière.
+- [ ] (Barre) Garder le doigt sur la barre pendant qu'un titre se termine : le titre suivant
+  démarre au début (« Glissement annulé : le titre a changé »).
 - [ ] (Étape 9) En mode avion, ouvrir les paroles d'un nouveau titre : « Paroles indisponibles »,
   puis « Réessayer » une fois le réseau revenu.
 

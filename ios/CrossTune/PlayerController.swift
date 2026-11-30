@@ -55,9 +55,12 @@ final class PlayerController {
     /// Le client YouTube qui a fourni l'adresse (« VISIONOS »…), pour le diagnostic.
     private(set) var clientName: String?
 
-    /// Vrai pendant que l'utilisateur fait glisser la barre de progression : la position affichée
-    /// suit alors son doigt, pas le lecteur.
-    var isScrubbing = false
+    /// La position sous le doigt pendant que l'utilisateur fait glisser la barre de progression,
+    /// sinon nil. Voir `beginScrub`.
+    private(set) var scrubPosition: Double?
+    var isScrubbing: Bool { scrubPosition != nil }
+    /// La position à afficher : celle du doigt pendant un glissement, sinon celle de la lecture.
+    var displayedPosition: Double { scrubPosition ?? position }
 
     /// En lecture ou en train de charger pour lire : sert au bouton lecture/pause.
     var isPlayingOrLoading: Bool { status == .playing || status == .loading }
@@ -71,13 +74,11 @@ final class PlayerController {
     @ObservationIgnored private var itemObservers: [NSKeyValueObservation] = []
     @ObservationIgnored private var endObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var lastLoggedSecond = -1
-    /// Numéro du dernier déplacement, pour suivre chacun dans le journal.
-    @ObservationIgnored private var seekCount = 0
-    /// Un déplacement demandé avant que la piste soit prête, à faire dès qu'elle l'est.
-    @ObservationIgnored private var pendingSeek: Double?
-    /// Vrai entre la demande d'un déplacement et sa fin : AVPlayer donne encore l'ancienne
-    /// position pendant ce temps, qu'on ne doit pas afficher (la barre sauterait en arrière).
-    @ObservationIgnored private var isSeeking = false
+    /// Les déplacements et le glissement : un seul actif, lié à un titre (SeekTracker.swift).
+    @ObservationIgnored private var seeks = SeekTracker()
+    /// Numéro du dernier chargement : une demande d'adresse d'un chargement remplacé ne touche
+    /// plus à rien en arrivant.
+    @ObservationIgnored private var loadNumber = 0
     /// La chanson était finie quand on a déplacé la barre : relancer la lecture une fois arrivé.
     @ObservationIgnored private var resumeAfterSeek = false
     /// Ce que veut l'utilisateur : jouer (vrai) ou non. Diffère de `status` quand iOS a coupé le son
@@ -413,7 +414,21 @@ final class PlayerController {
     /// quel titre jouer : `item` est son titre en cours.
     private func load(_ item: SearchResultItem, from start: Double = 0) {
         loadTask?.cancel()
+        loadNumber += 1
+        let number = loadNumber
         detachItem()
+        // Ce qui visait un autre titre est annulé (règle 3 de SeekTracker) ; sur le même titre
+        // (relance après un échec), la nouvelle piste reçoit `start`, pas l'ancien déplacement.
+        let entryID = queue.current?.id
+        let change = seeks.trackChanged(to: entryID)
+        if let cancelled = change.cancelled {
+            log.notice("Déplacement n°\(cancelled.number) annulé : le titre a changé (visait « \(self.title(of: cancelled.entryID), privacy: .public) »)")
+        }
+        if change.cancelledScrub {
+            scrubPosition = nil
+            log.notice("Glissement annulé : le titre a changé")
+        }
+        seeks.reset(keepingScrub: true)
         current = item
         lyrics.load(for: item)
         position = start
@@ -423,7 +438,7 @@ final class PlayerController {
         intendsToPlay = true
         // La position de départ attend que la piste soit prête, comme un déplacement pendant le
         // chargement.
-        if start > 0 { pendingSeek = start }
+        if start > 0, let entryID { _ = seeks.request(start, entryID: entryID, trackReady: false) }
         status = .loading
         updateNowPlaying()
         log.notice("Chargement de \(item.videoId, privacy: .public) « \(item.title, privacy: .public) » à \(start, format: .fixed(precision: 1)) s")
@@ -442,7 +457,9 @@ final class PlayerController {
 
         isFetchingStream = true
         loadTask = Task {
-            defer { isFetchingStream = false }
+            // Seulement si ce chargement est toujours le dernier : sinon il effacerait l'indicateur
+            // du chargement suivant.
+            defer { if number == loadNumber { isFetchingStream = false } }
             do {
                 // Fonction Kotlin `suspend fun streamUrl(videoId)` (shared/…/Stream.kt).
                 let stream = try await streamUrl(videoId: item.videoId)
@@ -452,6 +469,8 @@ final class PlayerController {
             } catch is CancellationError {
                 // Une autre chanson a été lancée entre-temps.
             } catch {
+                // Un chargement remplacé ne doit pas mettre le titre suivant en échec.
+                guard !Task.isCancelled, number == loadNumber else { return }
                 fail("Impossible d'obtenir le flux : \(error.localizedDescription)")
             }
         }
@@ -506,8 +525,51 @@ final class PlayerController {
         }
     }
 
-    /// Se déplace à `seconds` dans la piste.
+    #if DEBUG
+    /// La position d'AVPlayer lui-même, pour les contrôles des scripts Debug.
+    var avPlayerSeconds: Double { player.currentTime().seconds }
+    #endif
+
+    // MARK: - Déplacements et glissement
+
+    /// Le doigt se pose sur la barre de progression. À partir de là, la position affichée est celle
+    /// du doigt (`scrubPosition`), la lecture continue sans la faire bouger ; un seul déplacement
+    /// part, quand le doigt se lève (`endScrub`).
+    func beginScrub() {
+        guard let entry = queue.current, duration > 0 else { return }
+        seeks.beginScrub(entryID: entry.id, at: displayedPosition)
+        scrubPosition = displayedPosition
+        log.info("Glissement : début à \(self.displayedPosition, format: .fixed(precision: 1)) s sur « \(entry.item.title, privacy: .public) »")
+    }
+
+    /// Le doigt bouge sur la barre. Sans effet si le glissement a été annulé (le titre a changé).
+    func moveScrub(to seconds: Double) {
+        guard seeks.scrub != nil else { return }
+        let clamped = max(0, min(seconds, duration))
+        seeks.moveScrub(to: clamped)
+        scrubPosition = clamped
+    }
+
+    /// Le doigt se lève : le seul déplacement du glissement, vers la position du doigt.
+    func endScrub() {
+        let target = seeks.endScrub(currentEntryID: queue.current?.id)
+        scrubPosition = nil
+        guard let target else {
+            log.notice("Glissement annulé : le titre a changé sous le doigt")
+            return
+        }
+        seek(to: target)
+    }
+
+    /// Le titre sous `id`, pour le journal.
+    private func title(of id: UUID?) -> String {
+        queue.entries.first { $0.id == id }?.item.title ?? "?"
+    }
+
+    /// Se déplace à `seconds` dans le titre en cours. Le déplacement vise ce titre : s'il change
+    /// avant que le déplacement soit fait, celui-ci est annulé (`SeekTracker`, règle 3).
     func seek(to seconds: Double) {
+        guard let entry = queue.current, current != nil else { return }
         let target = max(0, min(seconds, duration))
         position = target
         // La ligne de paroles suit tout de suite, sans attendre la fin du déplacement.
@@ -521,13 +583,17 @@ final class PlayerController {
             resumeAfterSeek = true
             status = .loading
         }
-        seekCount += 1
-        let number = seekCount
         let item = player.currentItem
+        let ready = item?.status == .readyToPlay
+        let (request, cancelled) = seeks.request(target, entryID: entry.id, trackReady: ready)
+        if let cancelled {
+            log.notice("Déplacement n°\(cancelled.number) annulé : remplacé par n°\(request.number)")
+        }
         // Journal de diagnostic (voir CLAUDE.md, « Récupérer les journaux de l'iPhone ») : tout ce
         // qu'il faut pour comprendre un déplacement qui échoue.
         log.notice("""
-            Déplacement n°\(number) : demandé \(seconds, format: .fixed(precision: 1)) s, \
+            Déplacement n°\(request.number) : demandé \(seconds, format: .fixed(precision: 1)) s \
+            sur « \(entry.item.title, privacy: .public) », \
             visé \(target, format: .fixed(precision: 1)) s, durée YouTube \(self.duration, format: .fixed(precision: 1)) s, \
             durée AVFoundation \(item?.duration.seconds ?? .nan, format: .fixed(precision: 1)) s, \
             état \(String(describing: self.status), privacy: .public), \
@@ -538,16 +604,22 @@ final class PlayerController {
             déplaçable \(Self.describe(item?.seekableTimeRanges), privacy: .public)
             """)
         // Pendant le chargement (adresse demandée à YouTube, ou piste pas encore prête), AVPlayer
-        // ignorerait le déplacement et partirait de 0 : on le garde pour l'appliquer dès que la
-        // piste est prête (`itemStatusChanged`).
-        guard let item, item.status == .readyToPlay else {
-            pendingSeek = target
-            log.notice("Déplacement n°\(number) mis de côté jusqu'à ce que la piste soit prête")
+        // ignorerait le déplacement et partirait de 0 : il attend que la piste soit prête
+        // (`itemStatusChanged`).
+        guard let item, ready else {
+            log.notice("Déplacement n°\(request.number) mis de côté jusqu'à ce que la piste soit prête")
             return
         }
-        pendingSeek = nil
-        isSeeking = true
+        send(request, to: item)
+    }
+
+    /// Envoie le déplacement à AVPlayer. AVPlayer interrompt lui-même un déplacement en cours quand
+    /// un autre arrive (son rappel dit alors `finished == false`) : `SeekTracker` reconnaît le
+    /// rappel d'un déplacement remplacé et l'ignore.
+    private func send(_ request: SeekTracker.Request, to item: AVPlayerItem) {
         let started = Date()
+        let number = request.number
+        let target = request.target
         // Tolérance nulle : on veut arriver exactement là, pas à l'image clé la plus proche.
         player.seek(
             to: CMTime(seconds: target, preferredTimescale: 600),
@@ -556,27 +628,34 @@ final class PlayerController {
         ) { [weak self] finished in
             // Le rappel arrive sur un fil quelconque : on repasse sur le fil principal.
             Task { @MainActor [weak self] in
+                #if DEBUG
+                // `-seekDelay 0.8` : retarde la fin de chaque déplacement, comme un réseau lent.
+                let delay = UserDefaults.standard.double(forKey: "seekDelay")
+                if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+                #endif
                 guard let self else { return }
-                // Seul le dernier déplacement compte : un ancien, interrompu, ne touche à rien.
-                if number == self.seekCount {
-                    self.isSeeking = false
-                    self.updateNowPlaying()
-                    if self.resumeAfterSeek, finished {
-                        self.resumeAfterSeek = false
-                        self.activateAudioSession()
-                        self.player.play()
-                    }
-                }
                 self.seekFinished(number, finished: finished, target: target, item: item, since: started)
             }
         }
     }
 
-    /// Journalise la fin d'un déplacement, puis, 3 s plus tard, vérifie que la lecture a repris.
+    /// La fin d'un déplacement : s'il est toujours le déplacement actif, la lecture reprend la main
+    /// sur la position. Journalisée, puis, 3 s plus tard, on vérifie que la lecture a repris.
     private func seekFinished(_ number: Int, finished: Bool, target: Double, item: AVPlayerItem, since started: Date) {
         let elapsed = Date().timeIntervalSince(started) * 1000
+        guard case .current = seeks.finished(number), player.currentItem === item else {
+            log.notice("Déplacement n°\(number) : fin ignorée (annulé, remplacé ou autre titre) après \(elapsed, format: .fixed(precision: 0)) ms")
+            return
+        }
+        updateNowPlaying()
+        if resumeAfterSeek, finished {
+            resumeAfterSeek = false
+            activateAudioSession()
+            player.play()
+        }
         log.notice("""
-            Déplacement n°\(number) \(finished ? "terminé" : "interrompu (un autre l'a remplacé)", privacy: .public) \
+            Déplacement n°\(number) sur « \(self.current?.title ?? "?", privacy: .public) » \
+            \(finished ? "terminé" : "interrompu par AVPlayer", privacy: .public) \
             en \(elapsed, format: .fixed(precision: 0)) ms : position AVPlayer \
             \(self.player.currentTime().seconds, format: .fixed(precision: 2)) s, item \(Self.describe(item.status), privacy: .public), \
             timeControl \(self.player.timeControlStatus.rawValue), \
@@ -585,7 +664,7 @@ final class PlayerController {
         guard finished else { return }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(3))
-            guard let self, self.player.currentItem === item, number == self.seekCount else { return }
+            guard let self, self.player.currentItem === item, number == self.seeks.lastNumber else { return }
             let now = self.player.currentTime().seconds
             let moved = now - target
             // En lecture, la position doit avoir avancé d'environ 3 s.
@@ -718,7 +797,7 @@ final class PlayerController {
     /// Donne à `SystemMediaControls` ce que l'écran verrouillé doit afficher. La position vient
     /// d'AVPlayer quand il a une piste (plus juste que `position`, mise à jour toutes les 0,1 s).
     private func updateNowPlaying() {
-        let now = player.currentItem != nil && !isSeeking && pendingSeek == nil
+        let now = player.currentItem != nil && seeks.active == nil
             ? player.currentTime().seconds : position
         system?.update(
             item: current,
@@ -748,9 +827,14 @@ final class PlayerController {
         // KVO (« Key-Value Observing ») : AVPlayer prévient quand `timeControlStatus` change. Le
         // rappel peut arriver sur n'importe quel fil : on ne garde que la valeur (un simple enum)
         // et on repasse sur le fil principal avec une Task.
-        playerObserver = player.observe(\.timeControlStatus, options: [.new]) { player, _ in
-            let value = player.timeControlStatus
-            Task { @MainActor [weak self] in self?.timeControlChanged(value) }
+        // On relit la valeur au moment de la traiter : celle capturée dans le rappel peut être
+        // périmée (après plusieurs « Suivant » rapides, un « en pause » dû au retrait de l'ancienne
+        // piste arrivait après le chargement de la nouvelle).
+        playerObserver = player.observe(\.timeControlStatus, options: [.new]) { _, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.timeControlChanged(self.player.timeControlStatus)
+            }
         }
     }
 
@@ -760,7 +844,11 @@ final class PlayerController {
             let value = item.status
             let message = item.error?.localizedDescription
             let seconds = item.duration.seconds
-            Task { @MainActor [weak self] in self?.itemStatusChanged(value, error: message, duration: seconds) }
+            Task { @MainActor [weak self] in
+                // L'état d'une piste déjà remplacée ne concerne plus le titre en cours.
+                guard let self, self.player.currentItem === item else { return }
+                self.itemStatusChanged(value, item: item, error: message, duration: seconds)
+            }
         }
         itemObservers = [statusObserver]
 
@@ -827,13 +915,11 @@ final class PlayerController {
         endObservers = []
         player.replaceCurrentItem(with: nil)
         lastLoggedSecond = -1
-        pendingSeek = nil
-        isSeeking = false
         resumeAfterSeek = false
     }
 
     private func timeChanged(_ seconds: Double) {
-        guard seconds.isFinite, current != nil, !isScrubbing, !isSeeking, pendingSeek == nil, status != .ended else { return }
+        guard seconds.isFinite, current != nil, seeks.acceptsPlaybackPosition, status != .ended else { return }
         position = seconds
         lyrics.update(positionSeconds: seconds)
         // Une ligne de journal toutes les 5 secondes : de quoi vérifier que la lecture avance.
@@ -894,7 +980,7 @@ final class PlayerController {
         }
     }
 
-    private func itemStatusChanged(_ value: AVPlayerItem.Status, error: String?, duration seconds: Double) {
+    private func itemStatusChanged(_ value: AVPlayerItem.Status, item: AVPlayerItem, error: String?, duration seconds: Double) {
         switch value {
         case .readyToPlay:
             // Pour le diagnostic : la durée vue par AVFoundation, environ le double de la vraie
@@ -902,9 +988,9 @@ final class PlayerController {
             log.notice("Prêt à lire (durée selon AVFoundation : \(seconds, format: .fixed(precision: 2)) s)")
             skipMark(.ready)
             if duration <= 0, seconds.isFinite, seconds > 0 { duration = seconds }
-            if let target = pendingSeek {
-                log.notice("Déplacement mis de côté, appliqué maintenant : \(target, format: .fixed(precision: 1)) s")
-                seek(to: target)
+            if let entryID = queue.current?.id, let request = seeks.trackBecameReady(entryID: entryID) {
+                log.notice("Déplacement n°\(request.number) mis de côté, envoyé maintenant : \(request.target, format: .fixed(precision: 1)) s")
+                send(request, to: item)
             }
         case .failed:
             fail("AVPlayer n'a pas pu lire le flux : \(error ?? "erreur inconnue")")
