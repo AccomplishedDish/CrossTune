@@ -55,7 +55,8 @@ le fonctionnement de YouTube sont dans [`docs/reference-youtube/`](docs/referenc
 
 Chaque étape se termine par un commit qui fonctionne et une vérification concrète.
 
-**Étape courante : 10.**
+**Étape courante : 10** (pas commencée : trois décisions à prendre d'abord, voir « Étape 10 : à
+décider » sous le plan).
 
 | # | Étape | Commit | Comment vérifier |
 |---|---|---|---|
@@ -71,6 +72,22 @@ Chaque étape se termine par un commit qui fonctionne et une vérification concr
 | 9 | Paroles : `lrclib` + analyse LRC + vue synchronisée | `feat(ios): paroles synchronisées` | La ligne en surbrillance suit la musique |
 | 10 | Secours : client web avec le cipher d'`innertubex` (QuickJS) et `WKWebView` + `resources/web/po_token.html` | `feat(ios): clients de secours avec déchiffrement` | « Forcer le client web » permet de lire un titre |
 | 11 | Distribution : GitHub Actions (macOS) qui produit un `.ipa` non signé | `ci: construire un ipa non signé` | Le `.ipa` s'installe avec AltStore ou SideStore |
+
+### Étape 10 : à décider
+
+- **Contenu** : quand VISIONOS (et ses variantes, puis IOS) échoue, un client web (WEB_REMIX)
+  dont l'adresse est chiffrée : signature `s` et paramètre `n` déchiffrés par le solveur EJS de
+  yt-dlp dans QuickJS (`innertubex`, script du lecteur `base.js` ~2,6 Mo), plus un **PoToken**
+  (BotGuard) produit par une `WKWebView` qui charge `resources/web/po_token.html`, branchée sur
+  l'interface `TokenProvider` d'`innertubex`. Plus un réglage « Forcer le client web » pour tester.
+- **Décisions** : (1) passer par l'extracteur d'`innertubex` (`InnerTubeExtractor`) ou garder
+  `Stream.kt` et n'y ajouter que le client web ; (2) où mettre « Forcer le client web » (Debug
+  seulement, ou réglage visible dans « À propos ») ; (3) accepter une `WKWebView` cachée qui
+  exécute le code de Google (BotGuard) sur l'adresse youtube.com.
+- **Risques** : WEB_REMIX exige un PoToken pour le flux (sans lui, ~1 Mo puis 403) et BotGuard
+  change souvent ; mémoire de QuickJS (192 Mio, pile 16 Mio) et premier déchiffrement de plusieurs
+  secondes sur iPhone ; objets QuickJS compilés pour iOS 26.5 ; difficile à vérifier tant que
+  VISIONOS marche (d'où le réglage).
 
 Hors MVP : bibliothèque et favoris (SwiftData), téléchargements, connexion au compte, Last.fm,
 SABR, reconnaissance de musique (`fingerprint`).
