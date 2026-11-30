@@ -770,8 +770,10 @@ final class PlayerController {
         player.replaceCurrentItem(with: playerItem)
         skipMark(.item)
         updateNowPlaying()
-        // Si l'utilisateur a mis en pause pendant qu'on cherchait l'adresse, on n'impose pas la lecture.
-        guard status == .loading else { return }
+        // Si l'utilisateur a mis en pause pendant qu'on cherchait l'adresse, on n'impose pas la
+        // lecture. C'est son intention qui compte, pas l'état affiché (voir `PlaybackRules`).
+        guard intendsToPlay else { return }
+        status = .loading
         activateAudioSession()
         // `playImmediately` plutôt que `play` : démarre dès que la piste est prête, sans attendre
         // qu'AVPlayer juge son tampon assez rempli. Mesuré : avec `play`, une fois sur dix environ,
@@ -957,9 +959,11 @@ final class PlayerController {
             timeControlStatus = \(value.rawValue) à \(self.player.currentTime().seconds, format: .fixed(precision: 1)) s \
             (attente : \(self.player.reasonForWaitingToPlay?.rawValue ?? "-", privacy: .public))
             """)
+        if let next = PlaybackRules.status(after: value, current: status, intendsToPlay: intendsToPlay) {
+            status = next
+        }
         switch value {
         case .playing:
-            status = .playing
             skipMark(.playing)
             // Le titre joue : on peut maintenant préparer les suivants sans lui disputer le réseau,
             // et, si c'est le dernier, lancer sa radio pour enchaîner sans silence.
@@ -972,12 +976,8 @@ final class PlayerController {
             }
         case .waitingToPlayAtSpecifiedRate:
             if case .failed = status { return }
-            status = .loading
             watchForStallAtEnd()
-        case .paused:
-            // Une pause demandée par AVPlayer lui-même (fin, échec) ne doit pas écraser ces états.
-            if status == .playing || status == .loading { status = .paused }
-        @unknown default:
+        default:
             break
         }
     }

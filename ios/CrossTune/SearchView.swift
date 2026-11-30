@@ -378,7 +378,9 @@ extension SearchView {
                 guard case .results(let items) = model.state, items.count > 2 else { return }
                 player.pause()
                 try? await Task.sleep(for: .seconds(1.5))
-                let other = items.first { $0.videoId != player.current?.videoId } ?? items[1]
+                // Le titre suivant de la file, déjà préparé : son adresse est dans le cache, le
+                // chargement est donc presque immédiat (le cas qui restait en pause).
+                let other = player.queue.nextEntry?.item ?? items.first { $0.videoId != player.current?.videoId } ?? items[1]
                 player.playFromSearch(other)
                 try? await Task.sleep(for: .seconds(5))
                 let ok = player.current?.videoId == other.videoId && player.status == .playing && player.position > 1
