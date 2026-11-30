@@ -316,10 +316,22 @@ l'heure) ; arguments `-watchMainThread YES` (blocages du fil principal, `-watchT
 (commande dans `docs/fluidite.md`). Règles : rien de lourd avant le premier écran (QuickJS, WebView,
 radio naissent à la demande ; `SystemMediaControls` au premier titre) ; écran de lancement
 `UILaunchScreen` (logo `LaunchLogo` sur `LaunchBackground`, section `info:` de `project.yml`) ;
-`AudioSession.swift` règle la session audio sur une file série, jamais sur le fil principal ;
+`AudioSession.swift` règle la session audio sur une file série, jamais sur le fil principal, **mais
+la lecture l'attend** (règle ci-dessous) ;
 `KeyboardWarmup.swift` charge le système de saisie d'iOS juste après le premier écran ; les
 suggestions attendent 250 ms sans lettre (`SearchModel`, testé par `SearchModelTests`), avec
 annulation et cache, et les appels Kotlin de la recherche sont `nonisolated`.
+
+**Règle : session audio active, puis commandes, puis AVPlayer.** iOS ne montre l'app sur l'écran
+verrouillé, dans la Dynamic Island et dans le Centre de contrôle que si, au moment où le son
+démarre, sa session `.playback` est active et au moins une commande `MPRemoteCommandCenter` est
+enregistrée. Chaque `play`/`playImmediately` passe donc par `PlayerController.startPlaying`, qui
+crée `SystemMediaControls` s'il manque, puis attend `AudioSession.activate()` (hors du fil
+principal, redemandée à chaque lecture, sans cache) par `SessionFirstStarter` : une pause ou un
+autre titre pendant l'activation annule la lecture. Ne jamais appeler `player.play()` directement.
+Testé par `CrossTuneTests/SessionFirstTests.swift` ; le journal `Player` donne pour chaque lecture
+« Ordre de lecture (…) : session active → commandes enregistrées → rate 1.0 : OK ».
+`MPNowPlayingInfoCenter` reçoit `nowPlayingInfo` et `playbackState` à chaque changement.
 
 **Icône** : provisoire, dessinée par `swift ios/scripts/make-icon.swift <sortie.png>` (deux ondes
 qui se croisent). Une seule image 1024 × 1024, opaque ; Xcode en tire toutes les tailles.
@@ -460,6 +472,11 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
 - [ ] (Fluidité) Lancer un titre depuis Xcode : plus d'avertissement « AVAudioSession_iOS.mm …
   UI unresponsiveness » ; puis les tests de l'étape 7 (écran verrouillé, appel ou Siri avec reprise,
   écouteurs débranchés) : rien ne change (« Session audio : activée … (hors du fil principal) »).
+- [ ] (Lecture en cours) Lancer un titre depuis la recherche, verrouiller : CrossTune est sur
+  l'écran verrouillé (titre, pochette, position qui avance). Déverrouiller, quitter l'app : la
+  Dynamic Island montre la lecture (ou la pastille en haut sur un iPhone sans Dynamic Island) ;
+  le Centre de contrôle aussi, avec lecture/pause qui marche. Refaire après une pause puis une
+  reprise, et après un appel ou Siri. Journal `Player` : « Ordre de lecture … : OK » à chaque fois.
 - [ ] (Étape 10) Interrupteur coupé : la lecture est comme avant (« client utilisé : VISIONOS »),
   aucune ligne `PoToken` dans le journal.
 
@@ -674,3 +691,12 @@ ouvert dans Console.app (« Récupérer les journaux de l'iPhone ») :
   vu. 71 tests Swift ; `-bugScript` 4/4, `-stressScript` 3/3, `-skipScript` sauts préparés
   184-194 ms. Tableau complet : `docs/fluidite.md`. Le clavier logiciel et l'avertissement
   d'AVAudioSession ne se voient pas au simulateur : dans les tests iPhone.
+- **Régression « Lecture en cours »** (30 nov. 2026), trouvée sur l'iPhone : plus d'écran verrouillé
+  ni de Dynamic Island depuis la ronde fluidité. Cause : 38d841981 activait la session audio sur une
+  file à part **sans l'attendre** (AVPlayer partait avant, aussitôt pour une piste préparée), avec
+  un « déjà active » gardé de notre côté. Les commandes du système (844469cbb) étaient déjà créées
+  au chargement, avant la lecture, mais c'est maintenant explicite. Correctif sans perdre le gain :
+  activation toujours hors du fil principal, mais attendue (`SessionFirstStarter`), redemandée à
+  chaque lecture (0,1-0,4 ms) ; `playbackState` mis à jour. Simulateur : ordre OK 20/20 (recherche,
+  reprise après pause et après interruption simulée, `-bugScript` 4/4, `-stressScript` 3/3), sauts
+  préparés 183-202 ms (inchangés), 76 tests Swift. Reste à confirmer sur l'iPhone (tests en attente).
