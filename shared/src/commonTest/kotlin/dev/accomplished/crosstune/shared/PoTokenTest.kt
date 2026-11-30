@@ -56,6 +56,12 @@ class PoTokenTest {
             scripts += script
             when {
                 hang -> Unit // ne répond jamais
+                script == WATCH_PAGE_SCRIPT || "globalThis.yt =" in script -> completion("ok", null)
+                "createPoTokenMinter(" in script -> completion("ok", null)
+                "obtainPoToken" in script && "runBotGuard" !in script -> {
+                    val count = script.substringAfter("Uint8Array([").substringBefore("])").split(',').size
+                    completion("1,2,$count", null)
+                }
                 "runBotGuard" in script -> if (failBotGuard) completion(null, "VM not found") else completion("bg-response", null)
                 "integrityToken =" in script -> completion("ok", null)
                 "obtainPoToken" in script -> {
@@ -73,11 +79,28 @@ class PoTokenTest {
     }
 
     private val posts = mutableListOf<String>()
+    private val gets = mutableListOf<String>()
     private var clock = 0L
 
-    private fun provider(page: BotGuardPage?, lifetimeSeconds: Long = 3600, timeoutMs: Long = PO_TOKEN_TIMEOUT_MS) =
+    /** Une page de lecture réduite à ce qu'en lit innertubex : l'EVENT_ID et le défi (inventés). */
+    private val watchPage = """ytcfg.set({"EVENT_ID":"evt-1"}); window.ytAtN({R:'{"bgChallenge":{"interpreterUrl":""" +
+        """{"privateDoNotAccessOrElseTrustedResourceUrlWrappedValue":"//www.google.com/js/th/abcdefghijklmnopqrstuvwxyz.js"},""" +
+        """"interpreterHash":"hash-2","program":"program-2","globalName":"vmGlobal2"}}'});"""
+
+    private fun provider(
+        page: BotGuardPage?,
+        lifetimeSeconds: Long = 3600,
+        timeoutMs: Long = PO_TOKEN_TIMEOUT_MS,
+        source: PoTokenChallenge = PoTokenChallenge.CREATE,
+    ) =
         WebPoTokenProvider(
             page = { page },
+            get = { url, headers ->
+                gets += url
+                assertEquals(BOTGUARD_USER_AGENT, headers["User-Agent"])
+                if ("/watch" in url) watchPage else "var vm2 = {};"
+            },
+            challengeSource = { source },
             post = { url, body ->
                 posts += url.substringAfterLast('/')
                 if (url.endsWith("Create")) "[$challenge]"
@@ -106,6 +129,43 @@ class PoTokenTest {
         assertEquals(1, page.loads)
         assertEquals(2, posts.size)
         assertNull(tokens.lastError)
+    }
+
+    @Test
+    fun leDefiDeLaPageDeLectureSuitLeCheminDInnertubex() = runTest {
+        val page = FakePage()
+        val tokens = provider(page, source = PoTokenChallenge.WATCH_PAGE)
+        val result = assertNotNull(tokens.getPoToken("aaaaaaaaaaa", "CgtVISITOR1", null))
+        assertEquals(Base64.UrlSafe.encode(byteArrayOf(1, 2, 11)), result.streamingDataToken)
+        // La page de lecture de la vidéo, puis l'interpréteur de Google ; Create n'est pas demandé.
+        assertEquals(
+            listOf("https://www.youtube.com/watch?v=aaaaaaaaaaa", "https://www.google.com/js/th/abcdefghijklmnopqrstuvwxyz.js"),
+            gets,
+        )
+        assertEquals(listOf("GenerateIT"), posts)
+        // Le script d'innertubex est injecté, l'EVENT_ID donné, puis le jeton fabriqué par sa fonction.
+        assertTrue(page.scripts.first() == WATCH_PAGE_SCRIPT)
+        assertTrue(page.scripts.any { "evt-1" in it })
+        val botguard = page.scripts.first { "await runBotGuard" in it }
+        assertTrue("program-2" in botguard && "var vm2" in botguard, botguard)
+        assertTrue(page.scripts.any { "createPoTokenMinter(" in it })
+        assertTrue(page.scripts.last().contains("obtainPoTokenAsync"))
+    }
+
+    @Test
+    fun changerDeDefiRelanceLaSession() = runTest {
+        val page = FakePage()
+        var source = PoTokenChallenge.CREATE
+        val tokens = WebPoTokenProvider(
+            page = { page },
+            post = { url, _ -> if (url.endsWith("Create")) "[$challenge]" else """["AQID",3600]""" },
+            get = { url, _ -> if ("/watch" in url) watchPage else "var vm2 = {};" },
+            challengeSource = { source },
+        )
+        tokens.getPoToken("aaaaaaaaaaa", "CgtVISITOR1", null)
+        source = PoTokenChallenge.WATCH_PAGE
+        tokens.getPoToken("aaaaaaaaaaa", "CgtVISITOR1", null)
+        assertEquals(2, page.loads)
     }
 
     @Test

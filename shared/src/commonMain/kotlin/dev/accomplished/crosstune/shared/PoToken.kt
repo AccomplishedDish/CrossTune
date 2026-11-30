@@ -3,11 +3,16 @@ package dev.accomplished.crosstune.shared
 import com.metrolist.innertubex.extraction.PoTokenResult
 import com.metrolist.innertubex.extraction.TokenProvider
 import com.metrolist.innertubex.extraction.TokenProviderCapabilities
+import com.metrolist.innertubex.extraction.potoken.parseAttestationChallengeData
+import com.metrolist.innertubex.extraction.potoken.parseAttestationInterpreterUrl
 import com.metrolist.innertubex.extraction.potoken.parseIntegrityTokenData
+import com.metrolist.innertubex.extraction.potoken.parseWebPageAttestationContext
+import com.metrolist.innertubex.extraction.potoken.requireTrustedAttestationInterpreterUrl
 import com.metrolist.innertubex.extraction.potoken.stringToU8
 import com.metrolist.innertubex.extraction.potoken.u8ToBase64
 import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import io.ktor.client.HttpClient
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -87,9 +92,18 @@ private const val BOTGUARD_REQUEST_KEY = "O43z0dpjhgX20SCx4KAo"
 /** Clé d'API publique de la page web de YouTube pour ces deux requêtes. */
 private const val BOTGUARD_API_KEY = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw"
 
-/** Le User-Agent d'InterTune pour ces requêtes : un Chrome de bureau. */
+/**
+ * L'identité de la page BotGuard **et** des requêtes qui l'entourent (Create, GenerateIT, page de
+ * lecture, interpréteur) : un Safari de bureau.
+ *
+ * CrossTune : InterTune annonce un Chrome de bureau, ce qui est vrai sur Android (la WebView y est
+ * Chromium). Sur iOS, la WKWebView est WebKit : BotGuard voit qu'elle n'est pas Chrome, et le
+ * jeton fabriqué est refusé par googlevideo.com (1 Mio puis 403). Avec le User-Agent de WebKit
+ * mobile, youtube.com/watch redirige vers m.youtube.com. Un Safari de bureau est cohérent avec le
+ * moteur, et le jeton est accepté (simulateur, 30 nov. 2026 ; docs/reference-youtube/potoken.md).
+ */
 internal const val BOTGUARD_USER_AGENT =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3"
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
 /** Le User-Agent que la page BotGuard doit annoncer (le même que les requêtes Create et GenerateIT). */
 fun botGuardUserAgent(): String = BOTGUARD_USER_AGENT
@@ -150,7 +164,7 @@ private fun youTubeBase64(value: String): ByteArray {
  */
 internal typealias BotGuardPost = suspend (url: String, body: String) -> String
 
-/** Les vraies requêtes, avec les en-têtes de la page web (ceux d'InterTune), sans cookie. */
+/** Les vraies requêtes, avec les en-têtes de la page web (ceux d'InterTune, sauf le User-Agent), sans cookie. */
 internal fun botGuardPost(client: HttpClient): BotGuardPost = { url, body ->
     val response = client.post(url) {
         header("User-Agent", BOTGUARD_USER_AGENT)
@@ -163,6 +177,90 @@ internal fun botGuardPost(client: HttpClient): BotGuardPost = { url, body ->
     if (response.status.value != 200) throw PoTokenException("BotGuard : HTTP ${response.status.value} sur ${url.substringAfterLast('/')}")
     response.bodyAsText()
 }
+
+/** Une requête GET (page de lecture, interpréteur de BotGuard) : (adresse, en-têtes) → corps. */
+internal typealias BotGuardGet = suspend (url: String, headers: Map<String, String>) -> String
+
+/** Les vraies requêtes GET, sans cookie autre que ceux de [headers]. Au plus 8 Mo lus. */
+internal fun botGuardGet(client: HttpClient): BotGuardGet = { url, headers ->
+    val response = client.get(url) { headers.forEach { (k, v) -> header(k, v) } }
+    if (response.status.value != 200) throw PoTokenException("BotGuard : HTTP ${response.status.value} sur ${url.substringBefore('?').substringAfterLast('/')}")
+    response.bodyAsText().also { if (it.length > 8 * 1024 * 1024) throw PoTokenException("BotGuard : réponse trop grande") }
+}
+
+/**
+ * D'où vient le défi de BotGuard.
+ *
+ * - [CREATE] : la requête `jnn/v1/Create`, comme InterTune et `po_token.html`.
+ * - [WATCH_PAGE] : le chemin `WEBPAGE_ATTESTATION` d'innertubex (son banc d'essai,
+ *   `HarnessTokenProvider`), le seul qu'innertubex a validé en lecture : le défi est lu dans la
+ *   page de lecture de la vidéo (`ytAtN`), l'interpréteur téléchargé depuis www.google.com, et la
+ *   machine virtuelle lancée avec sa signature récente ([WATCH_PAGE_SCRIPT]).
+ *
+ * Les deux donnent un jeton accepté, à condition que l'identité soit cohérente
+ * ([BOTGUARD_USER_AGENT]). Le choix par défaut est fait sur mesures dans WebClient.kt.
+ */
+enum class PoTokenChallenge { CREATE, WATCH_PAGE }
+
+/**
+ * Les fonctions de BotGuard du chemin [PoTokenChallenge.WATCH_PAGE], injectées dans la page.
+ *
+ * Adapté du script `PAGE_BOUND_TOKEN_SCRIPT` du banc d'essai d'innertubex
+ * (`harness/…/BrowserRuntime.kt`, GPL-3.0) : mêmes appels, écrits en `globalThis.… = function`
+ * parce que Swift exécute ce texte comme le corps d'une fonction (des déclarations y resteraient
+ * locales). Ils remplacent ceux de `po_token.html`.
+ */
+internal val WATCH_PAGE_SCRIPT = """
+globalThis.bgVmFunctions = null;
+globalThis.poTokenMinter = null;
+globalThis.loadBotGuard = function(challengeData) {
+  var bgVm = window[challengeData.globalName];
+  globalThis.bgVmFunctions = null;
+  if (!bgVm || !bgVm.a) throw new Error("BotGuard VM is unavailable");
+  var vmLoad = bgVm.a(challengeData.program, function(asyncSnapshotFunction, shutdownFunction, passEventFunction, checkCameraFunction) {
+    globalThis.bgVmFunctions = { asyncSnapshotFunction: asyncSnapshotFunction, shutdownFunction: shutdownFunction,
+      passEventFunction: passEventFunction, checkCameraFunction: checkCameraFunction };
+  }, true, undefined, function() {}, [[], []], undefined, false,
+    [function() {}, function() {}, function() {}, function() {}, function() {}]);
+  return Promise.resolve(vmLoad).then(function() {
+    return new Promise(function(resolve, reject) {
+      var attempts = 0;
+      var interval = setInterval(function() {
+        if (globalThis.bgVmFunctions && globalThis.bgVmFunctions.asyncSnapshotFunction) { clearInterval(interval); resolve(globalThis.bgVmFunctions); }
+        else if (++attempts >= 10000) { clearInterval(interval); reject(new Error("Timed out waiting for BotGuard snapshot")); }
+      }, 1);
+    });
+  });
+};
+globalThis.bgSnapshot = function(vmFunctions, webPoSignalOutput) {
+  return new Promise(function(resolve, reject) {
+    try { vmFunctions.asyncSnapshotFunction(function(response) { resolve(response); },
+      [undefined, undefined, webPoSignalOutput, undefined]); } catch (error) { reject(error); }
+  });
+};
+globalThis.runBotGuard = function(challengeData) {
+  var interpreter = challengeData.interpreterJavascript.privateDoNotAccessOrElseSafeScriptWrappedValue;
+  if (!interpreter) throw new Error("BotGuard interpreter is unavailable");
+  new Function(interpreter)();
+  var webPoSignalOutput = [];
+  return globalThis.loadBotGuard({ globalName: challengeData.globalName, program: challengeData.program })
+    .then(function(vmFunctions) { return globalThis.bgSnapshot(vmFunctions, webPoSignalOutput); })
+    .then(function(response) { return { webPoSignalOutput: webPoSignalOutput, botguardResponse: response }; });
+};
+globalThis.createPoTokenMinter = async function(webPoSignalOutput, integrityToken) {
+  var getMinter = webPoSignalOutput[0];
+  if (typeof getMinter !== "function") throw new Error("BotGuard minter factory is unavailable");
+  globalThis.poTokenMinter = await getMinter(integrityToken);
+  if (typeof globalThis.poTokenMinter !== "function") throw new Error("BotGuard minter is unavailable");
+};
+globalThis.obtainPoTokenAsync = async function(identifier) {
+  if (!globalThis.poTokenMinter) throw new Error("BotGuard minter has not been initialized");
+  var result = await globalThis.poTokenMinter(identifier);
+  if (!(result instanceof Uint8Array)) throw new Error("BotGuard returned an invalid token");
+  return result;
+};
+return 'ok';
+"""
 
 /** Une étape du jeton, pour le journal de l'app : jamais la valeur d'un jeton, seulement des durées. */
 internal data class PoTokenTiming(val totalMs: Long, val freshSession: Boolean, val detail: String)
@@ -178,11 +276,15 @@ internal data class PoTokenTiming(val totalMs: Long, val freshSession: Boolean, 
  *
  * @param page la page de l'app, ou null si elle n'en a pas fourni (le client web échoue alors).
  * @param post les requêtes Create et GenerateIT.
+ * @param get la page de lecture et l'interpréteur (chemin [PoTokenChallenge.WATCH_PAGE]).
  * @param onTiming appelée après chaque jeton, pour le journal.
  */
 internal class WebPoTokenProvider(
     private val page: () -> BotGuardPage?,
     private val post: BotGuardPost,
+    private val get: BotGuardGet = { _, _ -> throw PoTokenException("pas de requête GET") },
+    /** D'où vient le défi (lu à chaque nouvelle session, voir [PoTokenChallenge]). */
+    private val challengeSource: () -> PoTokenChallenge = { PoTokenChallenge.CREATE },
     private val now: () -> Long = ::getTimeMillis,
     private val timeoutMs: Long = PO_TOKEN_TIMEOUT_MS,
     private val onTiming: (PoTokenTiming) -> Unit = {},
@@ -196,6 +298,7 @@ internal class WebPoTokenProvider(
     private var sessionVisitor: String? = null
     private var sessionToken: String? = null
     private var expiresAt = 0L
+    private var sessionChallenge = PoTokenChallenge.CREATE
 
     /** La dernière erreur, pour expliquer au journal pourquoi le client web n'a pas eu de jeton. */
     var lastError: String? = null
@@ -208,8 +311,8 @@ internal class WebPoTokenProvider(
                 withTimeout(timeoutMs) {
                     val steps = mutableListOf<String>()
                     val fresh = sessionToken == null || sessionVisitor != visitorData || now() >= expiresAt ||
-                        activePage == null
-                    if (fresh) startSession(visitorData, steps)
+                        activePage == null || sessionChallenge != challengeSource()
+                    if (fresh) startSession(visitorData, videoId, steps)
                     val mintStarted = now()
                     val videoToken = mint(checkNotNull(activePage), videoId)
                     steps += "jeton de la vidéo ${now() - mintStarted} ms"
@@ -242,8 +345,9 @@ internal class WebPoTokenProvider(
         }
 
     /** Recharge la page, fait tourner BotGuard et garde le jeton d'intégrité et celui du visiteur. */
-    private suspend fun startSession(visitorData: String, steps: MutableList<String>) {
+    private suspend fun startSession(visitorData: String, videoId: String, steps: MutableList<String>) {
         reset()
+        val source = challengeSource()
         val webPage = page() ?: throw PoTokenException("aucune page BotGuard fournie par l'app")
         var at = now()
         webPage.awaitLoad()
@@ -251,8 +355,11 @@ internal class WebPoTokenProvider(
         steps += "page ${now() - at} ms"
 
         at = now()
-        val challenge = parseChallengeData(post(CREATE_URL, "[ \"$BOTGUARD_REQUEST_KEY\" ]"))
-        steps += "défi ${now() - at} ms"
+        val challenge = when (source) {
+            PoTokenChallenge.CREATE -> parseChallengeData(post(CREATE_URL, "[ \"$BOTGUARD_REQUEST_KEY\" ]"))
+            PoTokenChallenge.WATCH_PAGE -> watchPageChallenge(webPage, visitorData, videoId, steps)
+        }
+        steps += "défi ${now() - at} ms (${source.name})"
 
         at = now()
         val botguardResponse = webPage.awaitRun(
@@ -268,7 +375,13 @@ internal class WebPoTokenProvider(
         val integrity = parseIntegrityTokenData(
             post(GENERATE_IT_URL, "[ \"$BOTGUARD_REQUEST_KEY\", ${Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(botguardResponse))} ]")
         )
-        webPage.awaitRun("globalThis.integrityToken = ${integrity.tokenJavaScript}; return 'ok';")
+        when (source) {
+            PoTokenChallenge.CREATE ->
+                webPage.awaitRun("globalThis.integrityToken = ${integrity.tokenJavaScript}; return 'ok';")
+            PoTokenChallenge.WATCH_PAGE ->
+                webPage.awaitRun("await createPoTokenMinter(globalThis.webPoSignalOutput, ${integrity.tokenJavaScript}); return 'ok';")
+        }
+        sessionChallenge = source
         expiresAt = now() + integrity.lifetimeSeconds * 1000 - INTEGRITY_MARGIN_MS
         steps += "jeton d'intégrité ${now() - at} ms (valable ${integrity.lifetimeSeconds / 60} min)"
 
@@ -278,10 +391,54 @@ internal class WebPoTokenProvider(
         steps += "jeton du visiteur ${now() - at} ms"
     }
 
-    /** Fait fabriquer un PoToken pour [identifier] par la page (fonction obtainPoToken de po_token.html). */
+    /**
+     * Le défi du chemin [PoTokenChallenge.WATCH_PAGE], comme le banc d'essai d'innertubex : la page
+     * de lecture de la vidéo (avec le visiteur, et SOCS=CAI, le refus des cookies non essentiels),
+     * son défi et son EVENT_ID, puis l'interpréteur de BotGuard, téléchargé seulement depuis une
+     * adresse de Google vérifiée par innertubex. Injecte aussi [WATCH_PAGE_SCRIPT] dans la page.
+     */
+    private suspend fun watchPageChallenge(
+        webPage: BotGuardPage,
+        visitorData: String,
+        videoId: String,
+        steps: MutableList<String>,
+    ): String {
+        var at = now()
+        val html = get(
+            "https://www.youtube.com/watch?v=$videoId",
+            mapOf(
+                "User-Agent" to BOTGUARD_USER_AGENT,
+                "Accept" to "text/html",
+                "X-Goog-Visitor-Id" to visitorData,
+                "Cookie" to "SOCS=CAI",
+            ),
+        )
+        val context = parseWebPageAttestationContext(html)
+        steps += "page de lecture ${now() - at} ms"
+        at = now()
+        val interpreterUrl = requireTrustedAttestationInterpreterUrl(parseAttestationInterpreterUrl(context.challenge))
+        val interpreter = get(interpreterUrl, mapOf("User-Agent" to BOTGUARD_USER_AGENT))
+        steps += "interpréteur ${now() - at} ms"
+        webPage.awaitRun(WATCH_PAGE_SCRIPT)
+        // BotGuard lit l'EVENT_ID de la page dans la configuration de YouTube (yt.config_).
+        webPage.awaitRun(
+            "globalThis.yt = {config_: {EVENT_ID: ${Json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(context.eventId))}}}; " +
+                "window.yt = globalThis.yt; return 'ok';"
+        )
+        return parseAttestationChallengeData(context.challenge, interpreter)
+    }
+
+    /** Fait fabriquer un PoToken pour [identifier] par la page. */
     private suspend fun mint(webPage: BotGuardPage, identifier: String): String {
         val bytes = webPage.awaitRun(
-            "return obtainPoToken(webPoSignalOutput, integrityToken, ${stringToU8(identifier)}).join(',');"
+            when (sessionChallenge) {
+                // obtainPoToken de po_token.html.
+                PoTokenChallenge.CREATE ->
+                    "return obtainPoToken(webPoSignalOutput, integrityToken, ${stringToU8(identifier)}).join(',');"
+                // obtainPoTokenAsync de WATCH_PAGE_SCRIPT.
+                PoTokenChallenge.WATCH_PAGE ->
+                    "return Array.from(await obtainPoTokenAsync(${stringToU8(identifier)})).join(',');"
+            }
         )
         return u8ToBase64(bytes)
     }
@@ -293,6 +450,7 @@ internal class WebPoTokenProvider(
         sessionVisitor = null
         sessionToken = null
         expiresAt = 0
+        sessionChallenge = PoTokenChallenge.CREATE
     }
 
     override suspend fun invalidateAttestation() = mutex.withLock { reset() }

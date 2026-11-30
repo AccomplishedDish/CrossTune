@@ -78,6 +78,17 @@ enum StreamLog {
     /// Transmet le réglage à Kotlin (au lancement, puis à chaque changement).
     static func apply() {
         setForceWebClient(force: forceWebClient)
+        // `-poTokenChallenge WATCH_PAGE` : le défi lu dans la page de lecture (chemin d'innertubex)
+        // au lieu de celui d'InterTune (jnn/v1/Create, par défaut), pour comparer.
+        switch UserDefaults.standard.string(forKey: "poTokenChallenge") {
+        case "WATCH_PAGE":
+            setPoTokenChallenge(challenge: .watchPage)
+            log.notice("PoToken : défi de la page de lecture (innertubex)")
+        case "CREATE":
+            setPoTokenChallenge(challenge: .create)
+        default:
+            break
+        }
         if forceWebClient { log.notice("Client web forcé (réglage Debug) : VISIONOS, variantes et IOS sautés") }
     }
     #endif

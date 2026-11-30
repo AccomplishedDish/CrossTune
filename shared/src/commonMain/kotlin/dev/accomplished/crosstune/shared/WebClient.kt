@@ -44,6 +44,18 @@ import kotlinx.coroutines.sync.withLock
  * téléchargement du script. Un titre que VISIONOS sert coûte exactement ce qu'il coûtait.
  */
 
+/**
+ * D'où vient le défi de BotGuard (voir [PoTokenChallenge]). Les deux donnent un jeton accepté ; par
+ * défaut CREATE (InterTune), mesuré plus rapide au simulateur : premier jeton en ~0,6 s contre
+ * 1,7 à 1,9 s pour la page de lecture, qui télécharge ~1 Mo de HTML et l'interpréteur. La page de
+ * lecture (chemin d'innertubex) reste en secours : argument Debug -poTokenChallenge WATCH_PAGE.
+ */
+fun setPoTokenChallenge(challenge: PoTokenChallenge) {
+    poTokenChallenge = challenge
+}
+
+private var poTokenChallenge = PoTokenChallenge.CREATE
+
 /** Le nom du profil d'innertubex, et celui que l'app voit dans AudioStream.clientName. */
 internal const val WEB_CLIENT_ID = "WEB_REMIX"
 
@@ -170,7 +182,7 @@ internal class WebClient(private val page: () -> BotGuardPage?) {
         }
     }
     private val tokens: WebPoTokenProvider by lazy {
-        WebPoTokenProvider(page, botGuardPost(http), onTiming = { t ->
+        WebPoTokenProvider(page, botGuardPost(http), botGuardGet(http), challengeSource = { poTokenChallenge }, onTiming = { t ->
             current.tokenMs += t.totalMs
             current.steps += "PoToken ${t.totalMs} ms (${if (t.freshSession) "session neuve : " else ""}${t.detail})"
         })
