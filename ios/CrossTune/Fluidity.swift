@@ -111,8 +111,8 @@ private final class FrameProbe: NSObject {
 #if DEBUG || MEASURE
 /// Le « chien de garde » du fil principal (Debug, ou Release compilé avec `MEASURE`) : un fil à
 /// part envoie toutes les 5 ms un petit travail au fil principal et mesure le temps qu'il met à
-/// passer. Plus de 50 ms : le fil principal était occupé (l'écran ne répondait plus) ; le journal
-/// le dit, avec la phase en cours (`MainThreadWatch.phase`).
+/// passer. Plus de 50 ms (ou `-watchThreshold`) : le fil principal était occupé (l'écran ne
+/// répondait plus) ; le journal le dit, avec la phase en cours (`MainThreadWatch.phase`).
 ///
 /// Démarré par l'argument de lancement `-watchMainThread YES`.
 final class MainThreadWatch: @unchecked Sendable {
@@ -130,7 +130,7 @@ final class MainThreadWatch: @unchecked Sendable {
         set { lock.withLock { _phase = newValue; _blocked = 0 } }
     }
 
-    /// Le total des blocages de plus de 50 ms depuis le dernier changement de phase, en ms.
+    /// Le total des blocages (au-delà du seuil) depuis le dernier changement de phase, en ms.
     var blockedInPhase: Double { lock.withLock { _blocked } }
 
     func startIfAsked() {
@@ -143,13 +143,16 @@ final class MainThreadWatch: @unchecked Sendable {
     }
 
     private func loop() {
+        // `-watchThreshold 16` : signaler dès qu'une image (16 ms) est manquée ; 50 ms par défaut.
+        let stored = UserDefaults.standard.double(forKey: "watchThreshold")
+        let threshold = stored > 0 ? stored : 50
         let semaphore = DispatchSemaphore(value: 0)
         while true {
             let sent = DispatchTime.now()
             DispatchQueue.main.async { semaphore.signal() }
             semaphore.wait()
             let ms = Double(DispatchTime.now().uptimeNanoseconds - sent.uptimeNanoseconds) / 1_000_000
-            if ms > 50 {
+            if ms > threshold {
                 let phase = lock.withLock { _blocked += ms; return _phase }
                 Launch.log.notice("Fil principal bloqué \(ms, format: .fixed(precision: 0)) ms (\(phase, privacy: .public), à \(Launch.elapsed(), format: .fixed(precision: 0)) ms du début du processus)")
             }
@@ -186,6 +189,7 @@ enum Fluidity {
         guard focusCount > 0 || typing != nil else { return }
         // Laisse le lancement finir (et le premier écran devenir interactif).
         try? await Task.sleep(for: .seconds(2))
+        if defaults.bool(forKey: "focusPlainFieldFirst") { await measurePlainField() }
         for n in 0..<focusCount {
             await measureFocus(number: n + 1)
             try? await Task.sleep(for: .seconds(1.5))
@@ -206,6 +210,25 @@ enum Fluidity {
             return nil
         }
         return window.flatMap(find)?.searchTextField
+    }
+
+    /// `-focusPlainFieldFirst YES` : avant la barre de recherche, donne le focus à un simple
+    /// `UITextField` de UIKit, hors de l'écran (sans SwiftUI). Sépare ce que coûte le système de
+    /// saisie d'iOS (chargé au premier focus de l'app) de ce que coûte la barre de SwiftUI.
+    private static func measurePlainField() async {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.flatMap(\.windows).first(where: { $0.isKeyWindow }) else { return }
+        let field = UITextField(frame: CGRect(x: -100, y: -100, width: 10, height: 10))
+        window.addSubview(field)
+        MainThreadWatch.shared.phase = "focus d'un UITextField"
+        let began = ContinuousClock.now
+        field.becomeFirstResponder()
+        let ms = began.duration(to: .now).preciseMilliseconds
+        try? await Task.sleep(for: .seconds(1))
+        Launch.log.notice("Champ UIKit : becomeFirstResponder \(ms, format: .fixed(precision: 1)) ms ; fil principal bloqué \(MainThreadWatch.shared.blockedInPhase, format: .fixed(precision: 0)) ms")
+        field.resignFirstResponder()
+        field.removeFromSuperview()
+        try? await Task.sleep(for: .seconds(1))
     }
 
     private static func measureFocus(number: Int) async {
