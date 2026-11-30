@@ -69,6 +69,9 @@ enum Launch {
         interactiveProbe = FrameProbe { firstCalmFrame in
             log.notice("Lancement : premier écran interactif à \(firstCalmFrame, format: .fixed(precision: 0)) ms du début du processus")
             signposter.emitEvent("premier écran interactif")
+            // L'écran est là : on prépare le clavier pour le premier toucher de la recherche
+            // (KeyboardWarmup.swift). `-noKeyboardWarmup YES` le saute, pour comparer.
+            if !UserDefaults.standard.bool(forKey: "noKeyboardWarmup") { KeyboardWarmup.run() }
         }
     }
 }
