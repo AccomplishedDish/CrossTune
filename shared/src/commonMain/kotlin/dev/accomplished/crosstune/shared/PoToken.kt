@@ -91,6 +91,9 @@ private const val BOTGUARD_API_KEY = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw"
 internal const val BOTGUARD_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3"
 
+/** Le User-Agent que la page BotGuard doit annoncer (le même que les requêtes Create et GenerateIT). */
+fun botGuardUserAgent(): String = BOTGUARD_USER_AGENT
+
 /** Délai maximal pour obtenir un jeton (page, deux requêtes, BotGuard) : celui d'InterTune. */
 internal const val PO_TOKEN_TIMEOUT_MS = 20_000L
 

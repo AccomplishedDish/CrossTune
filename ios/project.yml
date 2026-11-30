@@ -34,6 +34,9 @@ targets:
       # Le texte de la GPL-3.0, affiché dans « À propos » (LicenseView).
       - path: ../LICENSE
         buildPhase: resources
+      # La page qui fait tourner BotGuard pour le PoToken du client web (étape 10, BotGuardPage.swift).
+      - path: ../resources/web/po_token.html
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.accomplished.crosstune
