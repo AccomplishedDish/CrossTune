@@ -1,0 +1,58 @@
+name: Build and test core
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'kmp/**'
+  pull_request:
+    branches:
+      - '**'
+
+jobs:
+  core:
+    # iOS targets need Xcode, so the whole core builds on macOS.
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('core/gradle/libs.versions.toml') }}
+
+      - name: Pick an iPhone simulator
+        run: |
+          name=$(xcrun simctl list devices available --json \
+            | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].name')
+          echo "Using simulator: $name"
+          echo "IOS_SIMULATOR=$name" >> "$GITHUB_ENV"
+
+      - name: Build all targets
+        run: ./gradlew assemble --stacktrace
+
+      - name: JVM tests
+        run: ./gradlew desktopTest --stacktrace
+
+      - name: iOS simulator tests
+        run: ./gradlew iosSimulatorArm64Test -Pintertune.ios.simulator="$IOS_SIMULATOR" --stacktrace
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-test-reports
+          path: core/**/build/reports/tests/
