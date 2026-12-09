@@ -1,0 +1,19 @@
+# Versions of the shared Kotlin Multiplatform core.
+#
+# AGP and Gradle match the Android app (root gradle/libs.versions.toml and wrapper), so that the
+# app can one day pull this build in with includeBuild("core"). Kotlin is newer than the app's
+# because innertubex, which the core will depend on, is built with Kotlin 2.4.
+[versions]
+androidGradlePlugin = "8.11.1"
+kotlin = "2.4.20"
+compileSdk = "36"
+minSdk = "24"
+jvmToolchain = "21"
+
+[libraries]
+android-gradlePlugin = { module = "com.android.tools.build:gradle", version.ref = "androidGradlePlugin" }
+kotlin-gradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+
+[plugins]
+android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "androidGradlePlugin" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
